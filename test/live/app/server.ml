@@ -61,6 +61,9 @@ let answer (r : Stub.request) =
     else if field r "password" <> "right" then html ~status:401 "wrong password"
     else redirect "/home" ~headers:[ ("Set-Cookie", "session=" ^ field r "name" ^ "; Path=/; HttpOnly") ]
   | "GET", "/home" -> ( match user with Some u -> html ("<p class=hello>Hello, " ^ u ^ "</p>") | None -> redirect "/login")
+  | "GET", "/notes" ->
+    html {|<form method=post action="/logout"></form><form method=post action="/notes?new=1"><input name=note></form><form method=post action="/tag"><input name=tag></form><form method=post action="/untag"><input name=tag></form>|}
+  | "POST", ("/notes" | "/logout" | "/tag" | "/untag") -> Stub.reply r.path
   | "GET", "/shop" -> html shop
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
   | "GET", "/broken" -> html "<p>Hm</p><script>console.error('no price for pears')</script>"

@@ -168,19 +168,31 @@ let hidden name =
 
 (* ── forms ── *)
 
-(* the form these fields are for: the one that posts to [action], else the one with all of the fields *)
-let pick_form ?action names (forms : Html.form list) =
+let without_query path = match String.index_opt path '?' with Some i -> String.sub path 0 i | None -> path
+
+(* the form these fields are for: the one that goes to [action], else the one with all of the fields. Of several, the
+   page's own, the one that goes back to it. If that does not settle it either, a guess could log the session out. *)
+let pick_form ?action ~page names (forms : Html.form list) =
   let has_all (f : Html.form) = List.for_all (fun n -> List.mem n f.fields) names in
+  let goes_to (f : Html.form) = without_query (Option.value f.action ~default:page) in
   match action with
   | Some _ -> List.find_opt (fun (f : Html.form) -> f.action = action) forms
-  | None -> List.find_opt has_all forms
+  | None -> (
+    let fitting = List.filter has_all forms in
+    match List.sort_uniq compare (List.map goes_to fitting) with
+    | [] -> None
+    | [ _ ] -> Some (List.hd fitting)
+    | several -> (
+      match List.find_opt (fun f -> goes_to f = without_query page) fitting with
+      | Some own -> Some own
+      | None -> failwith (Printf.sprintf "%s has several forms this could be; say which with ~action: %s" page (String.concat ", " several))))
 
 let submit ?headers ?host ?endpoint ?action ?(files = []) ?follow ?timeout ?expect page fields =
   get ?headers ?host ?endpoint ?timeout page ~expect:[ status_2xx ];
   let html = response_body () in
   let names = List.map fst fields @ List.map (fun p -> p.name) files in
   let forms = Html.forms html in
-  let form = pick_form ?action names forms in
+  let form = pick_form ?action ~page names forms in
   if form = None && action = None then
     failwith
       (Printf.sprintf "%s has no form with the fields %s (%s)" page (String.concat ", " names)

@@ -13,7 +13,10 @@ let%http "a login" = fun () ->
   check "a hidden field, by itself" (fun () -> get "/login"; Hunt.Unit.check_eq "csrf" ~expected:"t&k" ~got:(hidden "csrf"));
   check "following" (fun () ->
       submit "/login" ~follow:true [ ("name", "bob"); ("password", "right") ] ~expect:[ status 200; body_contains "Hello, bob" ]);
-  check "a form that is not there" (fun () -> refused "nick" (fun () -> submit "/login" [ ("nick", "x") ]))
+  check "a form that is not there" (fun () -> refused "nick" (fun () -> submit "/login" [ ("nick", "x") ]));
+  check "of several forms that fit, the page's own" (fun () -> submit "/notes" [] ~expect:[ body_is "/notes" ]);
+  check "or the one that is named" (fun () -> submit "/notes" ~action:"/logout" [] ~expect:[ body_is "/logout" ]);
+  check "never a guess" (fun () -> refused "~action: /tag, /untag" (fun () -> submit "/notes" [ ("tag", "x") ]))
 
 let%http "bodies" = fun () ->
   check "form" (fun () -> post "/echo" ~form:[ ("a", "1 2"); ("b", "&") ] ~expect:[ body_is "a=1%202&b=%26"; header_is "x-method" "POST" ]);

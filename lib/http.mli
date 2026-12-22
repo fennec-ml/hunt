@@ -76,7 +76,8 @@ val options :
 (** {2 Forms} *)
 
 (** Fill in and send the form on a page, as a browser would: open [page], take the form that has these fields (or the
-    one that goes to [action]), and send them with its hidden inputs, CSRF token included, to where it goes.
+    one that goes to [action]), and send them with its hidden inputs, CSRF token included, to where it goes. If several
+    forms have the fields, it is the one that goes back to the page; if none does, name the [action].
     {[ submit "/login" [ ("name", "ada"); ("password", "right") ] ~expect:[ redirect_to "/home" ] ]} *)
 val submit :
   ?headers:(string * string) list -> ?host:string -> ?endpoint:string -> ?action:string -> ?files:part list -> ?follow:bool ->
