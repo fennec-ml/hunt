@@ -1,0 +1,2 @@
+# posix_spawn with a session of its own
+available: os != "win32"

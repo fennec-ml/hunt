@@ -1,0 +1,44 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        ocaml: ["5.2", "5.4"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml }}
+      - run: opam install . --deps-only --with-test
+      - run: opam exec -- dune build @default @runtest
+        env:
+          HUNT_REPORT: ${{ github.workspace }}/reports
+      - run: opam exec -- dune build --profile release @install
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: reports-${{ matrix.os }}-${{ matrix.ocaml }}
+          path: reports
+
+  lower-bounds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.2"
+      - run: opam install . --deps-only --with-test
+        env:
+          OPAMCRITERIA: +removed,+count[version-lag,solution]
+          OPAMFIXUPCRITERIA: +removed,+count[version-lag,solution]
+          OPAMEXTERNALSOLVER: builtin-0install
+          OPAMSOLVERTIMEOUT: 300
+      - run: opam exec -- dune build @default @runtest

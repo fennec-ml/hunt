@@ -28,8 +28,9 @@ module type PAGE = sig
       ]} *)
   val another : ?name:string -> page -> page
 
-  (** {2 Actions} — each first waits for its precondition (actionable / present), so there
-      is no separate "wait then act"; the wait and the act are one recorded step. *)
+  (** {2 Actions}
+
+      Each first waits until its element can be used, so nothing is needed before it. *)
 
   val click : string -> page -> page
 
@@ -109,8 +110,9 @@ module type PAGE = sig
   (** Alias of {!expect_js}, read as a wait rather than an assertion. *)
   val wait_for : ?descr:string -> string -> page -> page
 
-  (** {2 Reads} — pipe terminals: they take a page and return a value (not a page). A read
-      that needs the element first waits for it to be present. *)
+  (** {2 Reads}
+
+      These end a pipe: they return a value, not the page. One that needs an element waits for it first. *)
 
   val read_text : string -> page -> string
   val read_count : string -> page -> int
@@ -140,8 +142,9 @@ module type PAGE = sig
       [page |> at_time "2026-01-02T09:00:00Z" |> goto "/calendar"]. *)
   val at_time : string -> page -> page
 
-  (** {2 Escape hatches} — run arbitrary JS (awaiting promises). For an assertion on JS use
-      {!expect_js}; these are best-effort. *)
+  (** {2 Escape hatches}
+
+      Any JavaScript, promises awaited. To assert something, use {!expect_js}. *)
 
   (** run JS for its side effect, keep piping *)
   val eval : string -> page -> page

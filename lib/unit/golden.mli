@@ -8,7 +8,7 @@
     A golden of several lines is a block indented with the code: its margin and trailing newline do not
     count.
 
-    For anything long, {!file} keeps it in a file of its own. *)
+    For anything long, {!val-file} keeps it in a file of its own. *)
 
 (** [file "receipt.html" html] compares with that file, next to the test. A first or changed answer
     fails, with a diff; [HUNT_UPDATE=1 dune test] writes it to the source tree. List the files in the

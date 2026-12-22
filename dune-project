@@ -13,10 +13,45 @@
 
 (license MIT)
 
+(documentation https://fennec-ml.github.io/hunt)
+
 (package
  (name hunt)
  (synopsis "All the testing an OCaml project needs, in one package")
+ (description
+  "Unit, property, golden, HTTP, browser and system tests with one setup and one command. Inline tests sit beside the code and show both sides of a failed comparison; HTTP and browser tests run against your own program, started for them; a release build drops them all.")
+ (tags
+  (test inline-tests property-based-testing browser http golden))
  (depends
   (ocaml
    (>= 5.2))
-  ppxlib))
+  (base64
+   (>= 3.5))
+  (domain-name
+   (>= 0.4))
+  (eio
+   (>= 1.2))
+  (eio_main
+   (>= 1.2))
+  (mirage-crypto-rng
+   (>= 1.2))
+  (ppxlib
+   (>= 0.36))
+  (ptime
+   (and
+    (>= 1.1)
+    :with-test))
+  (qcheck-core
+   (>= 0.25))
+  (re
+   (>= 1.11))
+  (tls
+   (>= 2.0))
+  (tls-eio
+   (>= 2.0))
+  (x509
+   (and
+    (>= 1.0)
+    :with-test))
+  (yojson
+   (>= 2.1))))

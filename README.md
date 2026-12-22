@@ -1,200 +1,137 @@
 # hunt
 
-Testing for OCaml web apps, in pure OCaml — four independent layers in one package, no
-dependency on any framework. Import whichever a test needs.
+All the testing an OCaml project needs, in one package: from an assertion beside the code to a real browser, with one
+setup, one command and one kind of report.
 
-- **Inline tests** (`Hunt.Unit` / `Hunt.Prop`) — `let%test` unit assertions and
-  `let%prop` type-driven **property** tests right next to your code; run by the `unit` cut and
-  stripped to nothing in a production build. Property generators + counterexample printers are
-  derived from argument types (a lean [qcheck-core] layer under the hood).
-- **Http tests** (`Hunt.Http`) — hit any URL, assert on the response. No browser.
-- **Browser tests** (`Hunt.Live`) — drive a real headless Chromium over the DevTools
-  Protocol. No Node, no chromedriver, no Selenium.
-- **System tests** (`Hunt.System`) — a typed vocabulary for what shell scripts do
-  (spawn processes, run commands, watch output, poke the filesystem, probe ports), on Eio:
-  argv as a list (no shell, no injection), deadline-bounded condition waits (never `sleep`),
-  and total process-group teardown (no orphans). Replaces hand-rolled `.sh` integration tests.
+```ocaml
+let%test "a code is six digits" = String.length (code ~seed:7) = 6
 
-## Getting started
+let%prop "decoding undoes encoding" = fun (s : string) -> decode (encode s) = s
 
-In a Fennec app, authoring is zero-ceremony — drop a `*_test.ml` into a cut directory and write a
-`let%http` / `let%browser` / `let%system` block. No `main`, no env wiring, no per-file dune:
+let%http "a login lasts" = fun () ->
+  submit "/login" [ ("name", "ada"); ("password", "right") ] ~expect:[ redirect_to "/home" ];
+  get "/home" ~expect:[ status 200; body_contains "Hello, ada" ]
 
-```sh
-fennec test new http checkout     # scaffolds test/http/checkout_test.ml (+ the one-time dune/runner)
-# ...edit checkout_test.ml...
-fennec test http                  # builds + runs it, each suite against its own isolated instance
+let%browser "adding to the cart" = fun page ->
+  page |> goto "/shop" |> click "text=Add to cart" |> expect_text ".cart .count" "1" |> ignore
+
+let%system "the port is free again after a crash" = fun sb ->
+  let port = free_port sb in
+  let server = spawn sb [ "../bin/server.exe"; "--port"; string_of_int port ] in
+  wait_ready server ~port ();
+  signal server Sys.sigkill;
+  wait_until (fun () -> not (port_open port))
+```
+
+A test that fails tells you why, without a message from you:
+
+```
+  FAIL  a new author can edit (0.1ms) (src/user.ml:41)
+     false: List.mem "editor" user.roles
+  FAIL  the total (0.0ms) (src/cart.ml:18)
+     total cart + shipping = 1200
+     left:  1150
+     right: 1200
+```
+
+## Set up
+
+```
+opam install hunt
+```
+
+A library's own tests live in its source files:
+
+```dune
+; src/dune
+(library
+ (name shop)
+ (inline_tests)
+ (preprocess (pps hunt.ppx)))
+```
+
+Tests of the running program live in a folder of their own, with the same stanza:
+
+```dune
+; test/dune
+(library
+ (name shop_tests)
+ (libraries hunt)
+ (inline_tests (deps ../bin/server.exe))
+ (preprocess (pps hunt.ppx)))
 ```
 
 ```ocaml
-(* test/http/checkout_test.ml *)
+(* test/app.ml: how to start it, on a port hunt picks *)
+let () = Hunt.app (Hunt.App.command (fun port -> [ "../bin/server.exe"; "--port"; string_of_int port ]))
+
+(* test/login_test.ml *)
 open Hunt.Http
-let%http "checkout" = fun () ->
-  check "home is 200" (fun () -> get "/" ~expect:[ status 200 ])
+let%http "the front page" = fun () -> get "/" ~expect:[ status 200; is_html ]
 ```
 
-Each cut dir is a `-linkall` library (so dropping a file auto-registers it) plus a one-line runner
-`let () = exit (Hunt.Http.run ())`; `fennec test` builds it and runs each suite file against
-its own server instance. Only a `*_test.ml` is a suite: any other module in the folder (a `form.ml`
-of moves every suite shares — sign in, lift the CSRF token, post) is a helper linked into the same
-runner and never booted on its own. See the [`fennec-cli` README](../cli/README.md) for the `fennec test` cuts.
+`dune test` runs everything. A release build (`dune build --profile release`) drops every test and every fixture, so nothing
+of hunt ends up in what you ship.
 
-**Standalone** (no Fennec app): a suite is still just an executable — register blocks and call the
-runner yourself (see [How it works](#how-it-works) for the spawn / URL / dune-lock details).
+## The kinds of test
 
-## Inline tests
+| | what it is for |
+|---|---|
+| `let%test "…" = cond` | One condition. When false, it shows the part that was, and both sides of a comparison. |
+| `let%test_unit "…" = expr` | Several checks, with `check` and `check_eq`. Fails when it raises. |
+| `let%golden "…" = text` | Output kept in the source. `dune promote` writes it the first time, and accepts a change. |
+| `let%prop "…" = fun (x : t) -> cond` | Something true of every value. The types choose the generator; a failure shows the smallest value. |
+| `let%fixture x = …` | A value only tests use, dropped with them. |
+| `{@ocaml[ … ]}` in a doc comment | An example that is also a test. |
+| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON. `load` asks many times at once. |
+| `let%browser "…" = fun page -> …` | A real Chrome, no driver to install. Steps wait for what they need. |
+| `let%system "…" = fun sb -> …` | Whole programs, their files, ports and signals, in a folder that is cleaned up. |
+| `let%system_manual "…"` | The same, only with `--manual`. |
 
-One stanza wires a library: `(inline_tests (backend hunt.runner))` +
-`(preprocess (pps hunt.ppx))` (or `fennec.fur.ppx`). Then `let%test`, `let%test_unit` and
-`let%prop` sit beside the code they test, and a release build (`HUNT_DROP_TESTS`) strips them.
+Around them: `Hunt.Stub` stands in for the services your program calls (HTTP and mail), and `Hunt.Clock` is a clock the test
+moves, for an hour of retries in no time.
 
-- **Each test runs once, in its own library's runner.** A test registers with its owning library;
-  a `test/` executable that links the library does not re-run it (it runs only its own tests).
-- **Quiet by default**: failures in full, then one line per runner — count, total time and the three
-  slowest. `HUNT_VERBOSE=1` (or `--verbose`) lists every test; `--grep <text>` selects by name.
-- **Budgets**: an inline test is unit caliber, and a slow unit test is a naive one. Each
-  library-owned test must finish within `HUNT_BUDGET_MS` (default 50 ms) of its *own* time:
-  wall clock minus the time it waited, runnable, while other processes held the CPUs, so a loaded
-  machine doesn't fail it. A test that truly needs more says why in its name:
+## What to expect from it
 
-  ```ocaml
-  let%test "inflates the whole embedded index [budget 400ms: 9.5 MB of zlib]" = …
-  ```
+**It is fast.** 200 inline tests take half a millisecond. Each test file gets its own instance of your program, so files run
+side by side. A browser step waits inside the page, and the next test's page is opened while the current one runs.
 
-  A passing test over budget runs once more, alone, and is judged by its faster run. `test/`
-  executables (integration caliber) are budgeted only by such a tag.
+**Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
+in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
 
-## Http tests
+**Nothing leaks.** Programs a test starts end with it, and so does whatever they started.
 
-A typed HTTP/1.1 client (hand-written on Eio sockets — no cohttp) with deterministic
-assertions. One request → one response → immediate pass/fail.
+**Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached.
 
-```ocaml
-open Hunt.Http
+## Running
 
-let%http "my API" = fun () ->
-  check "health" (fun () ->
-    get "/health" ~expect:[status 200; is_json; json_path_is "ok" "true"]);
+`dune test` prints failures in full and one line per library. For more, set a variable or run the test program with an option;
+each failure prints the command that repeats it.
 
-  check "create user" (fun () ->
-    post "/users" ~json:(`Assoc [("name", `String "alice")])
-      ~expect:[status 201; json_is_uuid "id"; json_path_is "name" "alice"]);
+| | |
+|---|---|
+| `HUNT_GREP=text`, `--grep text` | Only tests whose name contains the text. |
+| `HUNT_VERBOSE=1`, `--verbose` | Passing tests too. |
+| `HUNT_UPDATE=1` | Accept goldens in files, and screenshots. |
+| `HUNT_SEED=7`, `HUNT_COUNT=10000` | Other values, and more of them, for properties. |
+| `HUNT_REPORT=dir` | A JUnit file and a JSON-lines file for each runner. |
+| `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on. |
+| `HUNT_URL=https://…` | Test this address and start nothing. |
+| `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
+| `HUNT_BUDGET_MS=100` | Another time budget for inline tests. |
+| `CHROME=/path` | The browser to use. |
 
-  check "auth flow" (fun () ->                                   (* cookies carry over *)
-    submit "/login" [("login", "admin"); ("password", "secret")] ~expect:[status 302];
-    get "/dashboard" ~expect:[status 200; body_contains "Welcome"])
-```
+`dune` passes no options on, and does not run again what already passed: `HUNT_COUNT=10000 dune test --force`.
 
-`submit page fields` posts a form the way a browser does: GET `page`, take its `_csrf_token`, POST
-`fields` plus the token to `~action` (default: the page itself) — multipart with `~files`. After any
-response, `csrf_token ()` reads the token off its body for a hand-built `post`.
+## Requirements
 
-The target is the harness-assigned instance (`HUNT_URL`). Standalone, use the explicit form
-`hunt "my API" ~url:"http://localhost:4000" ~spawn:["./server"] @@ fun () -> …` and call
-`Hunt.Http.run ()`.
+OCaml 5.2 or later, dune 3.17 or later, Linux or macOS. Browser tests need Chrome, Chromium or Edge.
 
-- **Requests** — `get`/`post`/`put`/`patch`/`delete`/`head`/`options`, with `~headers`,
-  `~host` (virtual-host testing), `~query`, `~body` / `~form` / `~json` / `~multipart` (file
-  uploads), `~follow:true` (chase redirects), and `~timeout` (per-request deadline).
-- **Assertions** (`~expect` list) — status families; body (substring / exact / regex /
-  emptiness); headers; JSON by dotted path (value, type, UUID, datetime, array length);
-  cookies; `redirect_to`; `max_elapsed`; and `expect (fun r -> …)` for anything custom.
-- **Cookie jar** — automatic and per-`check`: a `Set-Cookie` is replayed on later requests
-  in the same check. No retry, no polling.
-- **`eventually`** — for genuinely async expectations: `eventually (fun () -> get "/jobs/1"
-  ~expect:[json_path_is "state" "done"])` re-runs until it passes or a deadline. Opt-in;
-  the default request path stays one-shot. Not for masking flakiness.
-- **Robust by default** — every request is bounded by a timeout, so a hung server fails the
-  check (`request timed out after Ns`) instead of freezing the run.
+A library with inline tests links only `hunt.unit`, which has no dependencies, not even `unix`, and works under js_of_ocaml.
+Eio, TLS and the rest come in with `(libraries hunt)`.
 
-A failed check is self-explaining — expected, actual, the request, and how long it took:
+## More
 
-```text
-  FAIL  create user (2ms)
-     expected status 201, got 500
-       body: {"error":"db connection refused"}
-       request: POST /users
-       elapsed: 2ms
-```
-
-## Browser tests
-
-```ocaml
-open Hunt.Live
-
-let%browser "adds an item to the cart" = fun page ->
-  page
-  |> goto "/products"
-  |> click ".product:first-child .add-to-cart"
-  |> expect_text ".cart .count" "1"
-  |> expect_visible ".cart .line-item"
-  |> ignore
-```
-
-Each test gets a fresh isolated page; `goto "/…"` resolves against the harness-assigned instance.
-Standalone, drop the `let%browser` sugar (use `test "…" @@ fun page -> …`) and end the file with
-`let () = Hunt.Run.main_cli ~base_url:"http://localhost:8080" ()`.
-
-A step blocks until its condition holds or times out — you never write an explicit wait.
-On timeout the pipe short-circuits and the runner prints which step failed, the page's real
-state, and how to re-run just that test.
-
-- **Auto-waiting DSL** — `goto`, `click`, `fill`, `upload`, `press`, `within`, `expect_*`, `read_*`,
-  `eval`; each step waits for its own precondition (event-driven, no polling).
-- **Self-explaining failures** — a numbered trace, the captured `outerHTML` / selector probe
-  / URL / console, a hint, and a rerun command. With `--screenshots DIR`, a PNG of the page
-  at the moment of failure is written too.
-- **A reporter that travels** — colour + live status line on a TTY, plain ASCII on a CI log
-  (auto-detected). Fans out across browsers with `--jobs` / `--browsers`.
-- **A fake backend** — the DSL is written against an abstract `Backend.S`, so it's
-  unit-tested with no browser and behaves identically live.
-
-## System tests
-
-```ocaml
-module S = Hunt.System
-
-let%system "the dev server frees its port when killed" = fun sb ->
-  let dev = S.dev sb in                 (* spawns THIS app's `fennec dev` — typed, no env strings *)
-  S.wait_ready dev ~port:4000 ();        (* condition wait, never sleep *)
-  S.signal dev Sys.sigkill;
-  S.wait_until (fun () -> not (S.port_open 4000));
-  S.check "port freed" (not (S.port_open 4000))
-  (* on teardown the whole process group is reaped — no orphans, even ones the child leaked *)
-```
-
-For testing a tool that itself spawns processes (a dev server, a CLI). Each scenario runs in a
-disposable sandbox; every process goes into its own session, so teardown kills the **whole tree**.
-`let%system_manual` registers an opt-in scenario (skipped unless `--manual`).
-
-- **Typed, not stringly.** `spawn`/`run_cmd` take argv as a list (no shell, no quoting, no
-  injection); results are typed (`status`, `output`, `ms`); paths are typed; HTTP via
-  `request`/`header`. `S.dev`/`S.app_dir`/`S.fennec` give the harness context without `getenv`.
-- **Deterministic.** `wait_ready` / `wait_output` / `wait_until` / `wait_port` are all
-  deadline-bounded and raise `Timeout` rather than hang — there is no `sleep`-and-hope.
-- **Contained.** `with_edit` rewrites a real source file and always restores it; the sandbox dir
-  and the whole process group are torn down on pass, fail, exception, or timeout.
-
-## How it works
-
-- **A target is a URL.** The host and port come from `~url`; the client connects to that host
-  (DNS-resolved), so a target can be local or remote. `https://` works — TLS via `tls-eio`,
-  accepting any certificate by default (the right call for a self-signed localhost or a
-  staging box: you're checking behaviour, not validating a CA).
-- **Spawn or attach.** With `~spawn` the harness starts the command, waits for the URL to
-  answer, and kills it on exit (tied to the Eio switch — no leak, even on failure). Without
-  it, it tests an already-running server. The wait for readiness is the only wait.
-- **Parallel by URL.** Two runs against two ports are independent — give each CI shard or
-  worktree its own port.
-- **Run the built binary, not `dune exec`,** if the spawned server itself shells out to dune
-  (`dune describe`, etc.) — `dune exec` holds the workspace lock and the child would deadlock.
-  A suite that only hits an already-running URL has no such constraint.
-
-## Notes
-
-Eio-only (OCaml 5+). Dependencies: `eio`, `yojson`, `base64`, `re`, and `tls-eio` (https).
-No cohttp, no Lwt. Browser tests need a Chromium-family browser on `PATH` (or set `CHROME`).
-A separate package precisely so a production server never links the test machinery.
-
-See the [API docs](https://anonyfox.github.io/fennec): `Hunt.Http`, `…Live`, `…Run`,
-`…System`, `…Backend`, `…Driver`, `…Reporter`, `…Failure`. MIT licensed.
+The [API documentation](https://fennec-ml.github.io/hunt) starts at `Hunt`. The tests of [test/live](test/live) use every kind
+against a small site. hunt grew inside [Fennec](https://github.com/fennec-ml/fennec), which tests everything with it; it knows
+nothing of Fennec and works with any server. MIT licensed.
