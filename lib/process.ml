@@ -1,6 +1,9 @@
-external spawn : string array -> string array -> string -> string -> int = "hunt_spawn"
+type input = Nothing | Text of string | Pipe | Terminal
 
-type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option; mutable read : string  (* of the log, so far *) }
+external spawn : string array -> string array -> string -> int * int * string * string -> int = "hunt_spawn"
+external terminal : int -> int -> Unix.file_descr * Unix.file_descr = "hunt_terminal"
+
+type t = { pid : int; argv : string list; log : string; mutable input : Unix.file_descr option; mutable status : Unix.process_status option; mutable read : string  (* of the log, so far *) }
 
 (* every session still running, killed whatever way the runner ends short of SIGKILL *)
 let live : (int, unit) Hashtbl.t = Hashtbl.create 8
@@ -32,13 +35,45 @@ let locate program =
     let beside = if Filename.is_relative beside then Filename.concat (Sys.getcwd ()) beside else beside in
     if (not (Sys.file_exists here)) && Sys.file_exists beside then beside else here
 
-let start ?(env = []) ?(cwd = ".") ~log argv =
+(* what a program writes to its terminal goes on to the log; a thread, for the test may be doing anything *)
+let record terminal log =
+  let copy () =
+    let out = Unix.openfile log [ O_WRONLY; O_CREAT; O_APPEND; O_CLOEXEC ] 0o644 and b = Bytes.create 4096 in
+    let rec go () = match Unix.read terminal b 0 4096 with
+      | 0 -> ()
+      | n -> ignore (Unix.write out b 0 n); go ()
+      | exception Unix.Unix_error (EINTR, _, _) -> go ()
+      | exception Unix.Unix_error _ -> ()
+    in
+    go ();
+    Unix.close out
+  in
+  ignore (Thread.create copy ())
+
+let no_descriptor : Unix.file_descr = Obj.magic (-1 : int) (* what the stub takes: a descriptor is a number on Unix *)
+
+(* the program's stdin, the program's output if it is no file, and our end *)
+let prepare input ~log =
+  let pipe () = let theirs, ours = Unix.pipe ~cloexec:true () in (theirs, no_descriptor, Some ours) in
+  match input with
+  | Nothing -> (no_descriptor, no_descriptor, None)
+  | Text s ->
+    let file = log ^ ".in" in
+    Hunt_unit.Build.write file s;
+    (Unix.openfile file [ O_RDONLY; O_CLOEXEC ] 0, no_descriptor, None)
+  | Pipe -> pipe ()
+  | Terminal -> let ours, theirs = terminal 80 24 in record ours log; (theirs, theirs, Some ours)
+
+let start ?(env = []) ?(cwd = ".") ?(input = Nothing) ?(errors = "") ~log argv =
   Lazy.force guard;
   if argv = [] then invalid_arg "hunt: an empty command";
-  match spawn (Array.of_list (locate (List.hd argv) :: List.tl argv)) (environment env) cwd log with
+  let stdin, output, ours = prepare input ~log in
+  let number : Unix.file_descr -> int = Obj.magic in
+  Fun.protect ~finally:(fun () -> if stdin <> no_descriptor then Unix.close stdin) @@ fun () ->
+  match spawn (Array.of_list (locate (List.hd argv) :: List.tl argv)) (environment env) cwd (number stdin, number output, log, errors) with
   | pid ->
     Hashtbl.replace live pid ();
-    { pid; argv; log; status = None; read = "" }
+    { pid; argv; log; input = ours; status = None; read = "" }
   | exception Unix.Unix_error (e, _, _) -> failwith (Printf.sprintf "cannot start %s: %s" (List.hd argv) (Unix.error_message e))
 
 let status t =
@@ -61,6 +96,17 @@ let output t =
    with Sys_error _ | Unix.Unix_error _ -> ());
   t.read
 
+let send t s =
+  match t.input with
+  | None -> invalid_arg "hunt: this program was started without anything to send to; say ~input:Pipe or ~input:Terminal"
+  | Some fd -> (
+    let was = if Sys.unix then Some (Sys.signal Sys.sigpipe Signal_ignore) else None in
+    Fun.protect ~finally:(fun () -> Option.iter (Sys.set_signal Sys.sigpipe) was) @@ fun () ->
+    try ignore (Unix.write_substring fd s 0 (String.length s))
+    with Unix.Unix_error (e, _, _) -> failwith (Printf.sprintf "%s takes no input any more: %s" (String.concat " " t.argv) (Unix.error_message e)))
+
+let close_input t = Option.iter (fun fd -> t.input <- None; try Unix.close fd with Unix.Unix_error _ -> ()) t.input
+
 let signal t s = if alive t then try Unix.kill t.pid s with Unix.Unix_error _ -> ()
 
 let rec wait_until ~deadline ~sleep t =
@@ -70,7 +116,8 @@ let rec wait_until ~deadline ~sleep t =
 let kill t =
   kill_group t.pid Sys.sigkill;
   while alive t do Unix.sleepf 0.001 done;
-  Hashtbl.remove live t.pid
+  Hashtbl.remove live t.pid;
+  close_input t
 
 let stop ?(grace = 2.) ~sleep t =
   if alive t then begin

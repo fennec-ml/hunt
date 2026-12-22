@@ -10,6 +10,7 @@ type response = Http_client.response = { status : int; headers : (string * strin
 
 let dir sb = sb.dir
 let check = Hunt_unit.check
+let median_ms = Hunt_unit.median_ms
 
 (* ── files ── *)
 
@@ -17,6 +18,13 @@ let path sb p = if Filename.is_relative p then Filename.concat sb.dir p else p
 let write sb p content = Hunt_unit.Build.write (path sb p) content
 let read sb p = Hunt_unit.Build.read (path sb p)
 let exists sb p = Sys.file_exists (path sb p)
+
+let rec copy_all from to_ =
+  match (Unix.stat from).st_kind with
+  | S_DIR -> Array.iter (fun f -> copy_all (Filename.concat from f) (Filename.concat to_ f)) (Sys.readdir from)
+  | _ -> Hunt_unit.Build.write to_ (Hunt_unit.Build.read from); Unix.chmod to_ ((Unix.stat from).st_perm lor 0o200)
+
+let copy sb from to_ = copy_all from (path sb to_)
 
 let rm sb p = Process.remove (path sb p)
 
@@ -62,13 +70,17 @@ let pid p = p.process.pid
 let alive p = Process.alive p.process
 let signal p s = Process.signal p.process s
 
-let spawn sb ?env ?cwd argv =
+type input = Process.input = Nothing | Text of string | Pipe | Terminal
+
+let spawn sb ?env ?cwd ?input ?stderr argv =
   sb.count <- sb.count + 1;
   let log = Filename.concat sb.dir (Printf.sprintf ".process-%d.log" sb.count) in
-  let p = { process = Process.start ?env ~cwd:(Option.value cwd ~default:sb.dir) ~log argv } in
+  let p = { process = Process.start ?env ~cwd:(Option.fold ~none:sb.dir ~some:(path sb) cwd) ?input ?errors:(Option.map (path sb) stderr) ~log argv } in
   sb.processes <- p :: sb.processes;
   p
 
+let send p = Process.send p.process
+let close_input p = Process.close_input p.process
 let stop p = Process.stop ~sleep:Ambient.sleep p.process
 
 let wait_exit p ?(timeout = 30.) () =
@@ -83,20 +95,31 @@ let wait_process p ~timeout ~what cond =
 let wait_output p ?(timeout = 10.) text = wait_process p ~timeout ~what:(fun () -> Printf.sprintf "%S in its output" text) (fun () -> contains (output p) text)
 let wait_ready p ~port ?(timeout = 30.) () = wait_process p ~timeout ~what:(fun () -> Printf.sprintf "listening on port %d" port) (fun () -> port_open port)
 
-let run_cmd sb ?env ?cwd ?(timeout = 120.) argv =
+let run_cmd sb ?env ?cwd ?stdin ?stderr ?(timeout = 120.) argv =
   let started = Unix.gettimeofday () in
-  let p = spawn sb ?env ?cwd argv in
+  let p = spawn sb ?env ?cwd ?input:(Option.map (fun s -> Text s) stdin) ?stderr argv in
   let status = wait_exit p ~timeout () in
   Process.kill p.process;
   { status; output = output p; ms = (Unix.gettimeofday () -. started) *. 1000. }
 
-let succeed sb ?env ?cwd ?timeout argv =
-  let r = run_cmd sb ?env ?cwd ?timeout argv in
-  match r.status with
-  | Unix.WEXITED 0 -> r.output
-  | status ->
-    let how = match status with WEXITED n -> Printf.sprintf "exit code %d" n | WSIGNALED _ | WSTOPPED _ -> "a signal" in
-    failwith (Printf.sprintf "%s: %s" (String.concat " " argv) how)
+let ending = function
+  | Unix.WEXITED n -> Printf.sprintf "exit code %d" n
+  | WSIGNALED _ | WSTOPPED _ -> "a signal"
+
+let succeed sb ?env ?cwd ?stdin ?stderr ?timeout argv =
+  let r = run_cmd sb ?env ?cwd ?stdin ?stderr ?timeout argv in
+  if r.status <> WEXITED 0 then failwith (Printf.sprintf "%s: %s" (String.concat " " argv) (ending r.status));
+  r.output
+
+let refuse sb ?env ?cwd ?stdin ?stderr ?timeout ?code argv =
+  let r = run_cmd sb ?env ?cwd ?stdin ?stderr ?timeout argv in
+  (match r.status, code with
+   | WEXITED n, None when n <> 0 -> ()
+   | WEXITED n, Some c when n = c -> ()
+   | status, _ ->
+     let wanted = match code with Some c -> Printf.sprintf "exit code %d" c | None -> "a failure" in
+     failwith (Printf.sprintf "%s: %s, expected %s" (String.concat " " argv) (ending status) wanted));
+  r.output
 
 (* ── HTTP ── *)
 

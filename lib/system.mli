@@ -16,7 +16,10 @@
     prints the output of its programs.
 
     A command is a list of arguments, never a line for a shell. A relative path to a program is looked for in the
-    current folder, then beside the test program. Nothing waits by sleeping: each wait has a condition and a limit. *)
+    current folder, then beside the test program. Nothing waits by sleeping: each wait has a condition and a limit.
+
+    The files of a runner's tests run side by side, as many as the machine has room for, and the scenarios of one file one after
+    another. So take a port from {!free_port}; scenarios that need the same fixed one belong in one file. *)
 
 (** A scenario's folder and the programs it started. *)
 type sandbox
@@ -28,6 +31,9 @@ exception Timeout of string
 val test : ?manual:bool -> string -> (sandbox -> unit) -> unit
 
 val check : string -> bool -> unit
+
+(** {!Hunt_unit.median_ms}: [check "starts fast" (median_ms (fun () -> succeed sb [ "../bin/tool.exe"; "--version" ]) < 30.)] *)
+val median_ms : ?runs:int -> (unit -> 'a) -> float
 
 include module type of Hunt_unit.Text
 
@@ -44,6 +50,10 @@ val write : sandbox -> string -> string -> unit
 val read : sandbox -> string -> string
 val exists : sandbox -> string -> bool
 
+(** [copy sb "fixtures/shop" "shop"]: a file or a whole folder from beside the tests ([(deps (source_tree fixtures))]) into the
+    scenario's, to be changed freely. *)
+val copy : sandbox -> string -> string -> unit
+
 (** A file or a whole folder; it may be gone already. *)
 val rm : sandbox -> string -> unit
 
@@ -52,20 +62,41 @@ val with_edit : sandbox -> string -> (string -> string) -> (unit -> 'a) -> 'a
 
 (** {1 Commands} *)
 
-type result = { status : Unix.process_status; output : string;  (** stdout and stderr *) ms : float }
+type result = { status : Unix.process_status; output : string;  (** stdout and stderr, as they came *) ms : float }
 
 (** Run to the end, at most [timeout] seconds (default 120). [env] goes over the inherited environment; [cwd] is the
-    sandbox by default. *)
-val run_cmd : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?timeout:float -> string list -> result
+    sandbox by default. It reads [stdin], or nothing. With [stderr] what it says there goes to that file, as [2>errors.txt]
+    does, and [output] is stdout alone. *)
+val run_cmd : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> result
 
 (** {!run_cmd} that must exit 0; its output. *)
-val succeed : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?timeout:float -> string list -> string
+val succeed :
+  sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> string
+
+(** {!run_cmd} that must not: any exit code but 0, or this [code]; its output. *)
+val refuse :
+  sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> ?code:int -> string list -> string
 
 (** {1 Programs that keep running} *)
 
 type proc
 
-val spawn : sandbox -> ?env:(string * string) list -> ?cwd:string -> string list -> proc
+(** What a program reads: nothing (the default), this text, or what {!send} gives it, through a pipe or a terminal. In a
+    terminal of 80 columns it does what it does for a person: asks, colours, redraws. *)
+type input = Nothing | Text of string | Pipe | Terminal
+
+val spawn : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?stderr:string -> string list -> proc
+
+(** Type this:
+    {[
+      let p = spawn sb ~input:Terminal [ "../bin/tool.exe"; "init" ] in
+      wait_output p "Name of the project?";
+      send p "dune\n"
+    ]} *)
+val send : proc -> string -> unit
+
+(** Nothing more will come. *)
+val close_input : proc -> unit
 
 (** What it printed so far. *)
 val output : proc -> string
@@ -99,7 +130,8 @@ val port_open : int -> bool
 
 type response = Http_client.response = { status : int; headers : (string * string) list; body : string }
 
-(** One request to this port on localhost. [host] is the Host header only. *)
+(** One request to this port on localhost. [host] is the Host header only. For more than a look,
+    [Hunt.Http.as_ (Hunt.Http.client ~at:(Printf.sprintf "http://localhost:%d" port) ())] has everything an HTTP test has. *)
 val request : ?host:string -> ?headers:(string * string) list -> ?meth:string -> ?body:string -> int -> string -> response
 
 val header : response -> string -> string option

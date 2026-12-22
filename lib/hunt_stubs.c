@@ -10,6 +10,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
 
 static char **strings(value a) {
   mlsize_t n = Wosize_val(a);
@@ -19,18 +22,49 @@ static char **strings(value a) {
   return out;
 }
 
-/* argv, environment, working folder, file for stdout and stderr -> pid */
-value hunt_spawn(value argv, value env, value cwd, value log) {
-  CAMLparam4(argv, env, cwd, log);
+/* a terminal of this size: (ours, the program's). It neither repeats what is typed nor changes line ends. */
+value hunt_terminal(value columns, value rows) {
+  CAMLparam2(columns, rows);
+  int ours = posix_openpt(O_RDWR | O_NOCTTY), theirs = -1;
+  if (ours >= 0 && grantpt(ours) == 0 && unlockpt(ours) == 0) theirs = open(ptsname(ours), O_RDWR | O_NOCTTY);
+  if (theirs < 0) {
+    if (ours >= 0) close(ours);
+    uerror("terminal", Nothing);
+  }
+  fcntl(ours, F_SETFD, FD_CLOEXEC);
+  fcntl(theirs, F_SETFD, FD_CLOEXEC);
+  struct winsize size = {.ws_col = Int_val(columns), .ws_row = Int_val(rows)};
+  ioctl(theirs, TIOCSWINSZ, &size);
+  struct termios t;
+  if (tcgetattr(theirs, &t) == 0) {
+    t.c_lflag &= ~ECHO;
+    t.c_oflag &= ~ONLCR;
+    tcsetattr(theirs, TCSANOW, &t);
+  }
+  value r = caml_alloc_small(2, 0);
+  Field(r, 0) = Val_int(ours);
+  Field(r, 1) = Val_int(theirs);
+  CAMLreturn(r);
+}
+
+/* argv, environment, working folder, (stdin or -1 for none, a descriptor for the output or -1, else a file for it,
+   a file for stderr or "" for the same) -> pid */
+value hunt_spawn(value argv, value env, value cwd, value io) {
+  CAMLparam4(argv, env, cwd, io);
+  int in = Int_val(Field(io, 0)), out = Int_val(Field(io, 1));
+  value log = Field(io, 2), err = Field(io, 3);
   posix_spawn_file_actions_t files;
   posix_spawnattr_t attr;
   sigset_t none, dflt;
   pid_t pid = 0;
   posix_spawn_file_actions_init(&files);
   posix_spawnattr_init(&attr);
-  posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
-  posix_spawn_file_actions_addopen(&files, 1, String_val(log), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  posix_spawn_file_actions_adddup2(&files, 1, 2);
+  if (in >= 0) posix_spawn_file_actions_adddup2(&files, in, 0);
+  else posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+  if (out >= 0) posix_spawn_file_actions_adddup2(&files, out, 1);
+  else posix_spawn_file_actions_addopen(&files, 1, String_val(log), O_WRONLY | O_CREAT | O_APPEND, 0644);
+  if (caml_string_length(err) > 0) posix_spawn_file_actions_addopen(&files, 2, String_val(err), O_WRONLY | O_CREAT | O_APPEND, 0644);
+  else posix_spawn_file_actions_adddup2(&files, 1, 2);
 #ifdef __APPLE__ /* renamed in macOS 26; the old name is the one every supported system has */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -49,11 +83,11 @@ value hunt_spawn(value argv, value env, value cwd, value log) {
   posix_spawnattr_setsigdefault(&attr, &dflt);
   posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
   char **a = strings(argv), **e = strings(env);
-  int err = posix_spawnp(&pid, a[0], &files, &attr, a, e); /* no OCaml allocation while a and e are in use */
+  int failed = posix_spawnp(&pid, a[0], &files, &attr, a, e); /* no OCaml allocation while a and e are in use */
   free(a);
   free(e);
   posix_spawn_file_actions_destroy(&files);
   posix_spawnattr_destroy(&attr);
-  if (err != 0) unix_error(err, "spawn", Field(argv, 0));
+  if (failed != 0) unix_error(failed, "spawn", Field(argv, 0));
   CAMLreturn(Val_long(pid));
 }

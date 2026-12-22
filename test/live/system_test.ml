@@ -16,7 +16,31 @@ let%system "a command: its output and how it ended" = fun sb ->
     (match succeed sb [ "sh"; "-c"; "echo why; exit 1" ] with _ -> false | exception Failure m -> contains m "exit code 1");
   check "no such program" (match run_cmd sb [ "no-such-program" ] with _ -> false | exception Failure m -> contains m "no-such-program")
 
+let%system "what a program reads, and where its complaints go" = fun sb ->
+  check "text" (succeed sb ~stdin:"b\na\n" [ "sort" ] = "a\nb\n");
+  check "nothing" (succeed sb [ "cat" ] = "");
+  check "stdout alone" (succeed sb ~stderr:"err.txt" [ "sh"; "-c"; "echo out; echo err >&2" ] = "out\n" && read sb "err.txt" = "err\n");
+  check "a refusal" (refuse sb ~code:3 [ "sh"; "-c"; "echo no; exit 3" ] = "no\n");
+  check "that did not come" (match refuse sb [ "true" ] with _ -> false | exception Failure m -> contains m "expected a failure")
+
+let%system "a conversation" = fun sb ->
+  let cat = spawn sb ~input:Pipe [ "cat" ] in
+  send cat "one\n";
+  wait_output cat "one";
+  close_input cat;
+  check "it ends with its input" (wait_exit cat () = Unix.WEXITED 0);
+  let ask = "if [ -t 0 ] && [ -t 1 ]; then printf 'Name? '; read n; echo \"Hello, $n\"; else echo 'not a terminal'; fi" in
+  check "a pipe" (contains (succeed sb [ "sh"; "-c"; ask ]) "not a terminal");
+  let p = spawn sb ~input:Terminal [ "sh"; "-c"; ask ] in
+  wait_output p "Name? ";
+  send p "Ada\n";
+  wait_output p "Hello, Ada\n"
+
+let%system "how long it takes" = fun sb -> check "quick" (median_ms ~runs:3 (fun () -> succeed sb [ "true" ]) < 2000.)
+
 let%system "files" = fun sb ->
+  copy sb "app" "copied";
+  check "copied, and still a program" (exists sb "copied/server.exe" && Unix.access (Filename.concat (dir sb) "copied/server.exe") [ Unix.X_OK ] = ());
   write sb "a/b/c.txt" "one";
   with_edit sb "a/b/c.txt" String.uppercase_ascii (fun () -> check "edited" (read sb "a/b/c.txt" = "ONE"));
   check "put back" (read sb "a/b/c.txt" = "one");

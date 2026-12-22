@@ -11,4 +11,5 @@ val raised : (unit -> 'a) -> exn option
 exception Skipped of string
 
 val skip : string -> 'a
+val median_ms : ?runs:int -> (unit -> 'a) -> float
 val describe : exn -> string

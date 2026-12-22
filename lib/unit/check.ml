@@ -25,6 +25,11 @@ exception Skipped of string
 
 let skip why = raise (Skipped why)
 
+let median_ms ?(runs = 9) f =
+  ignore (Sys.opaque_identity (f ()));
+  let one _ = let from = Sys_stubs.now_ns () in ignore (Sys.opaque_identity (f ())); float (Sys_stubs.now_ns () - from) /. 1e6 in
+  List.nth (List.sort compare (List.init runs one)) (runs / 2)
+
 let describe = function
   | Check_failed m | Failure m -> m
   | Golden.Mismatch { expected; got; how } -> Golden.explain ~expected ~got ~how

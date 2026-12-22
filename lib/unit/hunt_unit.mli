@@ -32,6 +32,10 @@ val fail : string -> 'a
     skipped, and why. Any kind of test can. *)
 val skip : string -> 'a
 
+(** How long this takes, in milliseconds: the median of so many [runs] (default 9), after one that does not count. For something
+    that must stay fast: [let%test "a page [budget 1s: many runs]" = median_ms (fun () -> render page) < 2.] *)
+val median_ms : ?runs:int -> (unit -> 'a) -> float
+
 (** {1 Around a test} *)
 
 (** [with_files [ ("app/config.json", "{}") ] (fun dir -> ...)] runs with a new folder that holds these files, and removes it

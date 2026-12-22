@@ -1,16 +1,16 @@
 module Cli = Hunt_unit.Cli
 module Slots = Hunt_unit.Slots
 
-(* Scenarios that share an app share its state, so they run one after another, in order; an app of its own per
-   file is what lets files run side by side. *)
+(* The scenarios of a file may count on each other, and those that share an app share its state: they run one after another, in
+   order. An app of its own per file, or none at all, is what lets files run side by side. *)
 type group = { app : App.t option; members : Scenario.t list }
 
 let app_of ~app (s : Scenario.t) =
   if not s.needs_app then None else match s.app with Some _ as own -> own | None -> app
 
 let split ~app scenarios =
-  let started, shared = List.partition (fun s -> match app_of ~app s with Some a -> App.is_started a | None -> false) scenarios in
-  let key (s : Scenario.t) = (s.case.file, s.app) in
+  let started, shared = List.partition (fun s -> match app_of ~app s with Some a -> App.is_started a | None -> not s.Scenario.needs_app) scenarios in
+  let key (s : Scenario.t) = ((s.case.file, s.needs_app), s.app) in
   let groups =
     List.fold_left
       (fun groups s ->
