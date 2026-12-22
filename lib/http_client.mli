@@ -15,6 +15,11 @@ val request :
 (** Whether anything accepts connections there. *)
 val reachable : net:_ Eio.Net.t -> Url.t -> bool
 
+(** Ask to go on in another protocol. After a 101 the connection is the caller's, until the switch ends. *)
+val upgrade :
+  sw:Eio.Switch.t -> net:_ Eio.Net.t -> Url.t -> path:string -> headers:(string * string) list ->
+  response * [ `R | `W | `Shutdown | `Flow ] Eio.Resource.t * Eio.Buf_read.t
+
 (** {1 Several requests over one connection} *)
 
 type kept

@@ -10,18 +10,25 @@ let extension what expand =
 let registering what ~form expand =
   extension what (fun ~loc payload -> if Strip.dropped () then [] else [ expand ~loc (Case.of_payload ~loc ~what ~form payload) ])
 
+(** [let%test "adds up" = add 1 2 = 3] is a unit test beside the code: a condition that must hold. A failing comparison
+    shows both sides. *)
 let test =
   registering "test" ~form:"<bool>" (fun ~loc case ->
       [%stri let () = Hunt_unit.Ppx.test [%e Case.record case] (fun () -> [%e Condition.watch case.binding.pvb_expr])])
 
+(** [let%test_unit "parses" = check "one" (parse "1" = Some 1)] is a unit test of several steps: it fails by raising. *)
 let test_unit =
   registering "test_unit" ~form:"<unit, raising to fail>" (fun ~loc case ->
       [%stri let () = Hunt_unit.Ppx.test_unit [%e Case.record case] (fun () -> [%e case.binding.pvb_expr])])
 
+(** [let%prop "decode undoes encode" = fun (s : string) -> decode (encode s) = s] is a property: it must hold for many
+    generated values, and a failure is shrunk to the smallest one. The argument types choose the generator. *)
 let prop =
   registering "prop" ~form:"fun (x : t) -> <bool>" (fun ~loc case ->
       [%stri let () = Hunt_unit.Ppx.test_unit [%e Case.record case] (fun () -> [%e Property.run case])])
 
+(** [let%golden "the receipt" = render order [@@is {|...|}]] compares a text with the one accepted before; [dune promote]
+    writes it. *)
 let golden =
   registering "golden" ~form:"<string>" (fun ~loc case ->
       let binding = case.binding in
@@ -39,9 +46,16 @@ let golden =
 let scenario what ~form register =
   registering what ~form (fun ~loc case -> [%stri let () = [%e register ~loc] [%e Case.record case] [%e case.binding.pvb_expr]])
 
+(** [let%http "the front page is there" = fun () -> get "/" ~expect:[ status 200 ]] is an HTTP test: real requests to the
+    running server. *)
 let http = scenario "http" ~form:"fun () -> <checks>" (fun ~loc -> [%expr Hunt.Http.Ppx.suite])
+(** [let%browser "sign in" = fun page -> page |> goto "/login" |> fill "label=Email" "a@b.example"] is a
+    browser test, in a real Chrome. *)
 let browser = scenario "browser" ~form:"fun page -> <steps>" (fun ~loc -> [%expr Hunt.Browser.Ppx.test])
+(** [let%system "a second start is refused" = fun sandbox -> ...] is a system test: whole programs with their processes,
+    files and ports, all cleaned up afterwards. *)
 let system = scenario "system" ~form:"fun sandbox -> <steps>" (fun ~loc -> [%expr Hunt.System.Ppx.test])
+(** [let%system_manual "wipes the cache" = fun sandbox -> ...] is a system test that runs only with [--manual]. *)
 let system_manual = scenario "system_manual" ~form:"fun sandbox -> <steps>" (fun ~loc -> [%expr Hunt.System.Ppx.manual])
 
 (* A fixture without parameters is computed when its module starts, in every binary that keeps tests, so it
@@ -55,6 +69,7 @@ let rec written_out e =
   | Pexp_constraint (e, _) | Pexp_coerce (e, _, _) -> written_out e
   | _ -> false
 
+(** [let%fixture order = { id = 1; items = [] }] is a value only tests use; it leaves a release build with them. *)
 let fixture =
   extension "fixture" (fun ~loc -> function
     | PStr [ ({ pstr_desc = Pstr_value (_, bindings); _ } as item) ] ->

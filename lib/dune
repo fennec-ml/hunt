@@ -9,6 +9,7 @@
  (synopsis "Tests of every kind: unit, property, HTTP, browser, system")
  (libraries
   base64
+  digestif
   domain-name
   eio
   eio.unix

@@ -125,6 +125,11 @@ let send ?(keep_alive = false) c ~meth ~path ~headers ~body =
   Eio.Flow.copy_string (encode ~keep_alive ~host:c.host ~port:c.port ~meth ~path ~headers ~body) c.flow;
   read_response c.reader ~meth
 
+let upgrade ~sw ~net u ~path ~headers =
+  let c = connect ~sw ~net u in
+  let r = send ~keep_alive:true c ~meth:"GET" ~path ~headers ~body:"" in
+  (r, c.flow, c.reader)
+
 type kept = connection
 
 let keep = connect

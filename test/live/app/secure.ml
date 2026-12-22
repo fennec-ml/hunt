@@ -4,11 +4,10 @@ let () = Mirage_crypto_rng_unix.use_default ()
 
 let own_cert () =
   let key = X509.Private_key.generate `RSA in
-  let dn = X509.Distinguished_name.[ Relative_distinguished_name.singleton (CN "localhost") ] in
-  let csr = Result.get_ok (X509.Signing_request.create dn key) in
+  let csr = Result.get_ok (X509.Signing_request.create [] key) in
   let valid_from = Ptime.epoch in
   let valid_until = Option.get (Ptime.add_span Ptime.epoch (Ptime.Span.of_int_s (100 * 365 * 86400))) in
-  let cert = Result.get_ok (X509.Signing_request.sign csr ~valid_from ~valid_until key dn) in
+  let cert = Result.get_ok (X509.Signing_request.sign csr ~valid_from ~valid_until key []) in
   `Single ([ cert ], key)
 
 let () =

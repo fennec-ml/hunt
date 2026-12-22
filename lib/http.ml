@@ -60,7 +60,7 @@ let encode_body ?json ?multipart ?form ?body () =
   | None, None, None, body -> (Option.value body ~default:"", [])
   | _ -> invalid_arg "a request has one body: ~json, ~form, ~multipart or ~body"
 
-let absolute path = String.starts_with ~prefix:"http://" path || String.starts_with ~prefix:"https://" path
+let absolute path = List.exists (fun prefix -> String.starts_with ~prefix path) [ "http://"; "https://"; "ws://"; "wss://" ]
 
 let target s ?endpoint path : Url.t * string =
   match endpoint, s.app with
@@ -92,17 +92,19 @@ let transport s (url : Url.t) ~meth ~path ~headers ~body =
      | Some (o, k) when o = origin -> ( try answered (send k) with End_of_file | Eio.Io _ -> answered (send (fresh ())))
      | _ -> answered (send (fresh ())))
 
+let cookies s = if s.jar = [] then [] else [ ("Cookie", String.concat "; " (List.map (fun (k, v) -> k ^ "=" ^ v) s.jar)) ]
+let host_header = function Some h -> [ ("Host", h) ] | None -> []
+
 let request meth ?(headers = []) ?host ?endpoint ?body ?(query = []) ?form ?json ?multipart ?(follow = false) ?(timeout = 10.) ?(expect = []) path =
   let s = session () in
   let url, path = target s ?endpoint path in
   let path = if query = [] then path else path ^ (if String.contains path '?' then "&" else "?") ^ encode_pairs query in
   let body, typed = encode_body ?json ?multipart ?form ?body () in
-  let host = match host with Some h -> [ ("Host", h) ] | None -> [] in
+  let host = host_header host in
   let what = meth ^ " " ^ path in
   let once (url, path) ~meth ~headers ~body =
-    let cookies = if s.jar = [] then [] else [ ("Cookie", String.concat "; " (List.map (fun (k, v) -> k ^ "=" ^ v) s.jar)) ] in
     let r =
-      match Eio.Time.with_timeout s.clock timeout (fun () -> Ok (transport s url ~meth ~path ~headers:(cookies @ host @ headers) ~body)) with
+      match Eio.Time.with_timeout s.clock timeout (fun () -> Ok (transport s url ~meth ~path ~headers:(cookies s @ host @ headers) ~body)) with
       | Ok r -> r
       | Error `Timeout -> failwith (Printf.sprintf "%s: request timed out after %.1f s" what timeout)
       | exception Eio.Io (e, _) -> failwith (Printf.sprintf "%s: %s" what (Format.asprintf "%a" Eio.Exn.pp_err e))
@@ -191,6 +193,18 @@ let submit ?headers ?host ?endpoint ?action ?(files = []) ?follow ?timeout ?expe
   | [], Some { meth = "GET"; _ } -> get ?headers ?host ?endpoint ?follow ?timeout ?expect action ~query:fields
   | [], _ -> post ?headers ?host ?endpoint ?follow ?timeout ?expect action ~form:fields
   | files, _ -> post ?headers ?host ?endpoint ?follow ?timeout ?expect action ~multipart:(List.map (fun (k, v) -> field k v) fields @ files)
+
+(* ── WebSockets ── *)
+
+let websocket ?(headers = []) ?host ?endpoint ?protocols path f =
+  let s = session () in
+  let url, path = target s ?endpoint path in
+  Eio.Switch.run @@ fun sw ->
+  let connect () = Websocket.connect ~sw ~net:s.net (Url.origin url ^ path) ~headers:(cookies s @ host_header host @ headers) ?protocols in
+  let socket = try connect () with Eio.Io (e, _) -> failwith (Printf.sprintf "%s: %s" path (Format.asprintf "%a" Eio.Exn.pp_err e)) in
+  let result = f socket in
+  Websocket.close socket;
+  result
 
 (* ── waiting, receiving, load ── *)
 

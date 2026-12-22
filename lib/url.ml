@@ -8,7 +8,7 @@ let parse raw =
   in
   let cut = String.fold_left (fun (i, at) c -> (i + 1, if at < 0 && (c = '/' || c = '?' || c = '#') then i else at)) (0, -1) rest |> snd in
   let authority, path = if cut < 0 then (rest, "") else (String.sub rest 0 cut, String.sub rest cut (String.length rest - cut)) in
-  let default = if scheme = "https" then 443 else 80 in
+  let default = if scheme = "https" || scheme = "wss" then 443 else 80 in
   let named h = if h = "" then "localhost" else h in
   let n = String.length authority in
   let host, port =
@@ -23,7 +23,7 @@ let parse raw =
 let origin u =
   Printf.sprintf "%s://%s:%d" u.scheme (if String.contains u.host ':' then "[" ^ u.host ^ "]" else u.host) u.port
 
-let tls u = u.scheme = "https"
+let tls u = u.scheme = "https" || u.scheme = "wss"
 let local ?(https = false) port = Printf.sprintf "http%s://localhost:%d" (if https then "s" else "") port
 
 let%test "whole" = parse "http://localhost:4000/api/x" = { scheme = "http"; host = "localhost"; port = 4000; path = "/api/x" }

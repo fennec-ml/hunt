@@ -112,7 +112,7 @@ value hunt_runnable_ns(value unit) {
   struct dirent *e;
   while ((e = readdir(d)) != NULL) {
     if (e->d_name[0] == '.') continue;
-    char path[96];
+    char path[sizeof e->d_name + 32];
     snprintf(path, sizeof path, "/proc/self/task/%s/schedstat", e->d_name);
     FILE *f = fopen(path, "r");
     if (f == NULL) continue;

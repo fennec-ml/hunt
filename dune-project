@@ -27,6 +27,8 @@
    (>= 5.2))
   (base64
    (>= 3.5))
+  (digestif
+   (>= 1.2))
   (domain-name
    (>= 0.4))
   (eio

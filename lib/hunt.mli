@@ -6,7 +6,7 @@
     - {!Browser}: [let%browser], a real Chrome.
     - {!System}: [let%system], whole programs, their processes, files and ports.
 
-    Around them: {!App} says how to start the program under test, {!Stub} stands in for the services it calls, {!Load} asks
+    Around them: {!App} says how to start the program under test, {!Stub} stands in for the services it calls, {!Websocket} is what {!Http.websocket} opens, {!Load} asks
     many times at once, {!Clock} is a clock the test moves.
 
     One stanza wires a library's own tests, and one of the same shape a folder of tests against the running program:
@@ -40,6 +40,7 @@ module Http = Http
 module Browser = Browser
 module System = System
 module App = App
+module Websocket = Websocket
 module Stub = Stub
 module Load = Load
 module Clock = Clock

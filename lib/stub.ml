@@ -137,6 +137,28 @@ let http ?port ?(handler = fun _ -> reply "ok") () : request t =
       in
       serve ())
 
+(* ── WebSockets ── *)
+
+let websocket ?port ?(greeting = []) ?(handler = fun _ -> []) () : string t =
+  listen ?port "ws" (fun t ic oc ->
+      let send m = output_string oc (Ws_wire.encode ~masked:false m); flush oc in
+      let say = List.iter (fun s -> send (Text s)) in
+      let request = read_request ic in
+      match Http_client.find "sec-websocket-key" request.headers with
+      | None -> answer oc (reply ~status:426 ~headers:[ ("Upgrade", "websocket") ] "a WebSocket stub")
+      | Some key ->
+        Printf.fprintf oc "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n%!" (Ws_wire.accept key);
+        say greeting;
+        let control = function Ws_wire.Ping s -> send (Pong s) | _ -> () in
+        let rec serve () =
+          match Ws_wire.read ~take:(really_input_string ic) ~masked:true ~control with
+          | Text s | Binary s -> record t s; say (handler s); serve ()
+          | (Ping _ | Pong _) as c -> control c; serve ()
+          | Close (code, _) -> send (Close (code, ""))
+          | exception Ws_wire.Broken m -> send (Close (1002, m))
+        in
+        serve ())
+
 (* ── SMTP ── *)
 
 let rec unfold = function

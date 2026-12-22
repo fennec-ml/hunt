@@ -1,5 +1,4 @@
-(* A Chrome DevTools Protocol client on Eio: WebSocket (RFC 6455, the client's side) to the browser's debug port, and JSON
-   commands over it. One fiber reads the socket and hands out everything that arrives, replies by their id and events to
+(* A Chrome DevTools Protocol client on Eio: a WebSocket to the browser's debug port, and JSON commands over it. One fiber reads the socket and hands out everything that arrives, replies by their id and events to
    their handlers, so any number of fibers can have a command under way. Every command has a limit: a browser that died is
    an error, not a wait. *)
 
@@ -9,76 +8,21 @@ exception Protocol_error of string
 
 let fail fmt = Printf.ksprintf (fun s -> raise (Protocol_error s)) fmt
 
-(* ----------------------------------------------------------------- WebSocket frames *)
+(* ----------------------------------------------------------------- the connection *)
 type ws = { sink : Eio.Flow.sink_ty Eio.Resource.t; r : Eio.Buf_read.t }
 
-(* open a TCP connection, perform the HTTP Upgrade handshake, return a frame channel *)
 let ws_connect ~sw net ~port ~path : ws =
-  let flow = Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
-  let key = Base64.encode_string "hunt-cdp-0123456" in (* 16 bytes; value is not verified *)
-  let req =
-    Printf.sprintf
-      "GET %s HTTP/1.1\r\nHost: localhost:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-       Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
-      path port key
-  in
-  Eio.Flow.copy_string req (flow :> _ Eio.Flow.sink);
-  let r = Eio.Buf_read.of_flow (flow :> _ Eio.Flow.source) ~max_size:(64 * 1024 * 1024) in
-  let status = Eio.Buf_read.line r in
-  if not (Hunt_unit.contains status "101") then fail "ws handshake failed: %s" status;
-  let rec drain () = match Eio.Buf_read.line r with "" -> () | _ -> drain () in
-  drain ();
-  { sink = (flow :> Eio.Flow.sink_ty Eio.Resource.t); r }
+  let _, sink, r = Ws_wire.open_ ~sw ~net (Url.parse (Printf.sprintf "ws://127.0.0.1:%d%s" port path)) in
+  { sink; r }
 
-let ws_send ws (s : string) =
-  let n = String.length s in
-  let b = Buffer.create (n + 8) in
-  Buffer.add_char b '\x81'; (* FIN + text opcode *)
-  if n < 126 then Buffer.add_char b (Char.chr (0x80 lor n))
-  else if n < 65536 then begin
-    Buffer.add_char b (Char.chr (0x80 lor 126));
-    Buffer.add_char b (Char.chr ((n lsr 8) land 0xff));
-    Buffer.add_char b (Char.chr (n land 0xff))
-  end
-  else begin
-    Buffer.add_char b (Char.chr (0x80 lor 127));
-    for i = 7 downto 0 do Buffer.add_char b (Char.chr ((n lsr (i * 8)) land 0xff)) done
-  end;
-  Buffer.add_string b "\x00\x00\x00\x00"; (* mask key = 0 → masked payload == payload *)
-  Buffer.add_string b s;
-  Eio.Flow.copy_string (Buffer.contents b) ws.sink
+let ws_send ws s = Ws_wire.write ws.sink (Text s)
 
-(* read one logical message, reassembling fragments and skipping control frames *)
-let ws_recv ws : string =
-  let byte () = Char.code (Eio.Buf_read.take 1 ws.r).[0] in
-  let buf = Buffer.create 256 in
-  let rec loop () =
-    let b0 = byte () in
-    let fin = b0 land 0x80 <> 0 and opcode = b0 land 0x0f in
-    let b1 = byte () in
-    let masked = b1 land 0x80 <> 0 and len0 = b1 land 0x7f in
-    let len =
-      if len0 < 126 then len0
-      else if len0 = 126 then (let s = Eio.Buf_read.take 2 ws.r in (Char.code s.[0] lsl 8) lor Char.code s.[1])
-      else begin
-        let s = Eio.Buf_read.take 8 ws.r in
-        let v = ref 0 in
-        for i = 0 to 7 do v := (!v lsl 8) lor Char.code s.[i] done;
-        !v
-      end
-    in
-    let mask = if masked then Eio.Buf_read.take 4 ws.r else "" in
-    let payload = Eio.Buf_read.take len ws.r in
-    let payload =
-      if masked then String.mapi (fun i c -> Char.chr (Char.code c lxor Char.code mask.[i land 3])) payload
-      else payload
-    in
-    match opcode with
-    | 0x8 -> fail "ws closed by browser"
-    | 0x9 | 0xA -> loop () (* ping / pong — ignore for a short-lived driver *)
-    | _ -> Buffer.add_string buf payload; if fin then Buffer.contents buf else loop ()
-  in
-  loop ()
+let rec ws_recv ws =
+  match Ws_wire.read ~take:(fun n -> Eio.Buf_read.take n ws.r) ~masked:false ~control:ignore with
+  | Text s | Binary s -> s
+  | Ping _ | Pong _ -> ws_recv ws
+  | Close _ -> fail "the browser closed the connection"
+  | exception Ws_wire.Broken m -> fail "%s" m
 
 (* ----------------------------------------------------------------- CDP commands *)
 type t = {

@@ -44,6 +44,12 @@ val hang_up : reply
 (** Take this many seconds first. *)
 val after : float -> reply -> reply
 
+(** {1 WebSockets} *)
+
+(** A WebSocket server, on any path. Each connection hears [greeting] first; [handler] answers a message with any number of them
+    (default: none). [received] is what clients sent. *)
+val websocket : ?port:int -> ?greeting:string list -> ?handler:(string -> string list) -> unit -> string t
+
 (** {1 Mail} *)
 
 type mail = { from : string; recipients : string list; subject : string; headers : (string * string) list; body : string }
@@ -53,7 +59,7 @@ val smtp : unit -> mail t
 
 (** {1 Any stub} *)
 
-(** [http://127.0.0.1:<port>], [smtp://127.0.0.1:<port>] *)
+(** [http://127.0.0.1:<port>], [ws://127.0.0.1:<port>], [smtp://127.0.0.1:<port>] *)
 val url : _ t -> string
 
 val port : _ t -> int

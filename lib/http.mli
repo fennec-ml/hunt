@@ -186,6 +186,13 @@ val cookie_opt : string -> string option
 
 include module type of Hunt_unit.Text
 
+(** {1 WebSockets} *)
+
+(** Open a WebSocket on a path of the app (or a whole [ws://…] address), with this session's cookies, for as long as the function
+    runs. [protocols] are the subprotocols to offer. A server that refuses fails the test with its answer. *)
+val websocket :
+  ?headers:(string * string) list -> ?host:string -> ?endpoint:string -> ?protocols:string list -> string -> (Websocket.t -> 'a) -> 'a
+
 (** {1 Time and load} *)
 
 (** Try again until it stops raising, for [within] seconds (default 5): for what the server does later, a job or a

@@ -83,12 +83,12 @@ of hunt ends up in what you ship.
 | `let%prop "…" = fun (x : t) -> cond` | Something true of every value. The types choose the generator; a failure shows the smallest value. |
 | `let%fixture x = …` | A value only tests use, dropped with them. |
 | `{@ocaml[ … ]}` in a doc comment | An example that is also a test. |
-| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON. `load` asks many times at once. |
+| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON, WebSockets. `load` asks many times at once. |
 | `let%browser "…" = fun page -> …` | A real Chrome, no driver to install. Steps wait for what they need. |
 | `let%system "…" = fun sb -> …` | Whole programs, their files, ports and signals, in a folder that is cleaned up. |
 | `let%system_manual "…"` | The same, only with `--manual`. |
 
-Around them: `Hunt.Stub` stands in for the services your program calls (HTTP and mail), and `Hunt.Clock` is a clock the test
+Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.
 
 ## What to expect from it
