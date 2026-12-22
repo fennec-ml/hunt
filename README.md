@@ -221,13 +221,14 @@ each failure prints the command that repeats it.
 
 ## Requirements
 
-OCaml 5.2 or later, dune 3.17 or later, Linux or macOS. Browser tests need Chrome, Chromium or Edge.
+OCaml 5.2 or later, dune 3.17 or later, Linux or macOS. Browser tests need Chrome, Chromium or Edge; `Hunt.Browser.optional ()`
+skips them where there is none.
 
 A library with inline tests links only `hunt.unit`, which has no dependencies, not even `unix`, and works under js_of_ocaml.
 Eio, TLS and the rest come in with `(libraries hunt)`.
 
 ## More
 
-The [API documentation](https://fennec-ml.github.io/hunt) starts at `Hunt`. The tests of [test/live](test/live) use every kind
+The [API documentation](https://ocaml.org/p/hunt/latest/doc) starts at `Hunt`. The tests of [test/live](test/live) use every kind
 against a small site. hunt grew inside [Fennec](https://github.com/fennec-ml/fennec), which tests everything with it; it knows
 nothing of Fennec and works with any server. MIT licensed.

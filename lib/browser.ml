@@ -84,6 +84,9 @@ let warm (w : Scenario.world) tests =
 let start : (page -> page) ref = ref Fun.id
 let always steps = let before = !start in start := fun page -> steps (before page)
 
+let may_lack = ref false
+let optional () = may_lack := true
+
 (* one try, on a page of its own *)
 let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance option) body : Failure.t option =
   with_page w ~window:(Hunt_unit.contains case.name "[window]") @@ fun backend ->
@@ -114,6 +117,7 @@ let register ?app (case : Hunt_unit.case) body =
       | None -> report Passed
       | Some failure -> report (Failed (Failure.render ~color:(Hunt_unit.Term.caps ()).color failure))
       | exception Hunt_unit.Skipped why -> report (Skipped why)
+      | exception Chrome.No_browser why when !may_lack && Chrome.absent () -> report (Skipped why)
       | exception (Chrome.No_browser m | Cdp.Protocol_error m) -> report (Failed m))
 
 let test ?app name body = register ?app (Hunt_unit.by_hand name) (fun page -> body page)

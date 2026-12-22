@@ -10,7 +10,7 @@ tags: [
   "test" "inline-tests" "property-based-testing" "browser" "http" "golden"
 ]
 homepage: "https://github.com/fennec-ml/hunt"
-doc: "https://fennec-ml.github.io/hunt"
+doc: "https://ocaml.org/p/hunt/latest/doc"
 bug-reports: "https://github.com/fennec-ml/hunt/issues"
 depends: [
   "dune" {>= "3.17"}
@@ -48,3 +48,4 @@ build: [
 dev-repo: "git+https://github.com/fennec-ml/hunt.git"
 # posix_spawn with a session of its own
 available: os != "win32"
+x-maintenance-intent: ["(latest)"]

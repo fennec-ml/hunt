@@ -20,6 +20,35 @@
 static volatile int64_t own = 0;
 static volatile int64_t *offset = &own; /* nanoseconds */
 
+#if defined(__linux__)
+static int kernel(clockid_t id, struct timespec *t) {
+#if defined(SYS_clock_gettime64) /* a 32-bit system: time_t may have 64 bits there, and this call always does */
+  int64_t now[2] = {0};
+  int r = syscall(SYS_clock_gettime64, id, now);
+  t->tv_sec = now[0];
+  t->tv_nsec = now[1];
+  return r;
+#else
+  return syscall(SYS_clock_gettime, id, t);
+#endif
+}
+#endif
+
+static int real(clockid_t id, struct timespec *t) {
+#if defined(__APPLE__) && defined(HUNT_PRELOADED)
+  return clock_gettime(id, t);
+#elif defined(SYS_clock_gettime64)
+  return kernel(id, t);
+#else
+  static int (*f)(clockid_t, struct timespec *) = NULL;
+  if (f == NULL) f = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
+#if defined(__linux__)
+  if (f == NULL) return kernel(id, t);
+#endif
+  return f(id, t);
+#endif
+}
+
 /* The library's functions are its own: a program that links hunt has some of the same name. */
 #if defined(HUNT_PRELOADED)
 #define OURS static
@@ -35,7 +64,11 @@ int64_t hunt_clock_real(void) {
   return clock_gettime_nsec_np(CLOCK_REALTIME);
 #else
   struct timespec t = {0};
-  syscall(SYS_clock_gettime, CLOCK_REALTIME, &t);
+#if defined(__linux__)
+  kernel(CLOCK_REALTIME, &t);
+#else
+  real(CLOCK_REALTIME, &t);
+#endif
   return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 #endif
 }
@@ -76,19 +109,6 @@ static void add(clockid_t id, struct timespec *t) {
 #define REPLACES(ours, theirs) \
   __attribute__((used, section("__DATA,__interpose"))) static struct { const void *a, *b; } swap_##theirs = { (const void *)ours, (const void *)theirs };
 #endif
-
-static int real(clockid_t id, struct timespec *t) {
-#if defined(__APPLE__) && defined(HUNT_PRELOADED)
-  return clock_gettime(id, t);
-#else
-  static int (*f)(clockid_t, struct timespec *) = NULL;
-  if (f == NULL) f = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
-#if defined(__linux__)
-  if (f == NULL) return syscall(SYS_clock_gettime, id, t);
-#endif
-  return f(id, t);
-#endif
-}
 
 OURS int hunt_clock_gettime(clockid_t id, struct timespec *t) {
   int r = real(id, t);

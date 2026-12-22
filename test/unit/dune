@@ -1,11 +1,14 @@
 ; hunt.unit has no tests inside: the ppx that would register them depends on it.
 
+(env
+ (_
+  (env-vars
+   (NO_COLOR 1))))
+
 (library
  (name unit_tests)
  (libraries hunt.prop unix)
  (inline_tests
-  (deps
-   golden.txt
-   around_test.ml))
+  (deps golden.txt around_test.ml))
  (preprocess
   (pps hunt.ppx)))

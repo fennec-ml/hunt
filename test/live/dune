@@ -1,4 +1,4 @@
-; hunt against a real site, over real sockets and in a real browser. Browser tests are left out where there is no Chrome.
+; hunt against a real site, over real sockets and in a real browser. Browser tests are skipped where there is no Chrome.
 
 (library
  (name live_tests)

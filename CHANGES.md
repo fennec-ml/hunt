@@ -1,4 +1,4 @@
-# Unreleased
+# 0.1.0 (2026-12-22)
 
 First release as a package of its own. hunt was the testing library inside Fennec.
 
@@ -11,5 +11,6 @@ Compared with that library:
 - Browser: real mouse and keyboard, dialogs, tabs, downloads, a clipboard for each page, remembered logins, answered and held-back
   requests, pictures. Pages have no internet.
 - Another time of day for a test, a program with its pages, or a whole run.
+- `Browser.optional`: browser tests are skipped on a machine without Chrome, for packages that opam tests.
 - Terminals and input in system tests. An app's data prepared once and copied for each test file.
 - Test files side by side in every kind, and nothing left behind by a run that is killed.

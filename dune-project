@@ -13,7 +13,7 @@
 
 (license MIT)
 
-(documentation https://fennec-ml.github.io/hunt)
+(documentation https://ocaml.org/p/hunt/latest/doc)
 
 (package
  (name hunt)

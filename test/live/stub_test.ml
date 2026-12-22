@@ -36,3 +36,14 @@ let () =
   suite "a folder prepared for the app" ~app (fun () ->
       get "/den" ~expect:[ body_is "Pears" ];
       assert (!filled = 1))
+
+let%test "a stub that is closed takes no callers of the next one" =
+  let ask () =
+    let stub = Stub.websocket () in
+    let port = Stub.port stub in
+    Stub.close stub;
+    match Unix.(let s = socket PF_INET SOCK_STREAM 0 in Fun.protect ~finally:(fun () -> close s) (fun () -> connect s (ADDR_INET (inet_addr_loopback, port)))) with
+    | () -> false
+    | exception Unix.Unix_error (ECONNREFUSED, _, _) -> true
+  in
+  List.for_all ask (List.init 50 ignore)

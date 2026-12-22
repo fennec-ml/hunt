@@ -1,0 +1,7 @@
+; The tests are built and run in a release build too: that is how opam tests a package.
+
+(env
+ (_
+  (inline_tests enabled)
+  (env-vars
+   (NO_COLOR 1))))

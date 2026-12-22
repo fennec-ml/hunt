@@ -31,7 +31,7 @@ let%http "many send at once, each message whole" = fun () ->
   websocket (Stub.url room) (fun ws ->
       Eio.Fiber.List.iter (Ws.send ws) messages;
       Ws.close ws;
-      ignore (Ws.closed ws));
+      is "goodbye" (1000, "") (Ws.closed ws));
   is "every one" messages (List.sort compare (Stub.received room))
 
 let%http "a server that does not speak it" = fun () ->

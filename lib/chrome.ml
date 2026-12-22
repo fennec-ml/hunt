@@ -20,6 +20,9 @@ let find () =
     | Some p -> p
     | None -> raise (No_browser "no Chrome or Chromium on this machine: install one, or set CHROME=/path/to/it"))
 
+(* a CHROME that leads nowhere is a mistake, not a machine without one *)
+let absent () = Hunt_unit.Env.get "CHROME" = None && match find () with _ -> false | exception No_browser _ -> true
+
 let linux = Sys.file_exists "/proc"
 
 (* A hidden tab costs a third of one with a window on macOS, and is no different to its page. On Linux it costs the same, and

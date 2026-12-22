@@ -40,6 +40,13 @@ include module type of Hunt_unit.Text
     [HUNT_URL]) has it. A name that ends in [.test] is this machine: [goto ~host:"shop.test" "/"]. *)
 val always : (page -> page) -> unit
 
+(** On a machine without Chrome, browser tests are skipped and the run says so; without this they fail. For a package whose
+    tests run on machines that are not yours, as opam's do:
+    {[
+      let () = Hunt.Browser.optional ()
+    ]} *)
+val optional : unit -> unit
+
 (** Register a test without the ppx, against an app of its own if given. *)
 val test : ?app:App.t -> string -> (page -> unit) -> unit
 

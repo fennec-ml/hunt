@@ -31,7 +31,7 @@ let rec parts = function
   | Pass -> (0., `Pass)
   | After (s, r) -> let more, r = parts r in (s +. more, r)
 
-type 'a t = { port : int; scheme : string; socket : Unix.file_descr; lock : Mutex.t; mutable got : 'a list; mutable closed : bool }
+type 'a t = { port : int; scheme : string; lock : Mutex.t; mutable got : 'a list; mutable closed : bool; mutable stop : unit -> unit }
 
 let locked t f = Mutex.protect t.lock f
 let received t = locked t (fun () -> List.rev t.got)
@@ -43,8 +43,7 @@ let port t = t.port
 let close t =
   if not t.closed then begin
     t.closed <- true;
-    (try Unix.shutdown t.socket Unix.SHUTDOWN_ALL with Unix.Unix_error _ -> ());
-    try Unix.close t.socket with Unix.Unix_error _ -> ()
+    t.stop ()
   end
 
 let await ?(within = 5.) t n =
@@ -65,7 +64,7 @@ let listen ?(port = 0) scheme serve =
   Unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
   Unix.listen socket 64;
   let port = match Unix.getsockname socket with Unix.ADDR_INET (_, p) -> p | Unix.ADDR_UNIX _ -> assert false in
-  let t = { port; scheme; socket; lock = Mutex.create (); got = []; closed = false } in
+  let t = { port; scheme; lock = Mutex.create (); got = []; closed = false; stop = ignore } in
   let connection fd =
     let ic = Unix.in_channel_of_descr fd and oc = Unix.out_channel_of_descr fd in
     (try serve t ic oc with End_of_file | Sys_error _ | Unix.Unix_error _ | Exit -> ());
@@ -73,11 +72,20 @@ let listen ?(port = 0) scheme serve =
   in
   let rec accept () =
     match Unix.accept ~cloexec:true socket with
+    | fd, _ when t.closed -> Unix.close fd
     | fd, _ -> ignore (Thread.create connection fd); accept ()
-    | exception Unix.Unix_error ((Unix.EINTR | Unix.ECONNABORTED), _, _) -> accept ()
+    | exception Unix.Unix_error ((Unix.EINTR | Unix.ECONNABORTED), _, _) when not t.closed -> accept ()
     | exception Unix.Unix_error _ -> ()
   in
-  ignore (Thread.create accept ());
+  (* The socket is closed by the thread that waits on it. Closed by another, its number may already be that of the next stub
+     when this thread looks again, and it would take that one's callers. A caller of our own ends its wait. *)
+  let waiting = Thread.create (fun () -> accept (); Unix.close socket) () in
+  t.stop <-
+    (fun () ->
+      let caller = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
+      (try Unix.connect caller (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) with Unix.Unix_error _ -> ());
+      Unix.close caller;
+      Thread.join waiting);
   t
 
 let line ic = let l = input_line ic in if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l
