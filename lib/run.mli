@@ -3,5 +3,5 @@
 (** What HTTP and browser tests run against, unless they or the environment say otherwise. *)
 val app : App.t -> unit
 
-val run : ?app:App.t -> unit -> int
-val main : ?app:App.t -> unit -> 'a
+val run : ?app:App.t -> ?libraries:bool -> unit -> int
+val main : ?app:App.t -> ?libraries:bool -> unit -> 'a

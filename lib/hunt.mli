@@ -52,15 +52,16 @@ val app : App.t -> unit
 
 (** {1 A runner of your own}
 
-    For a program rather than a library's generated runner. It runs the tests of the libraries linked into it whole
-    ([(library_flags (-linkall))]). *)
+    For a program rather than a library's generated runner: its own tests, and the HTTP, browser and system tests of the
+    libraries linked into it whole ([(link_flags (-linkall))]). With [~libraries:true] their inline tests too, if the
+    library has no [(inline_tests)]: one runner to link and start instead of one for each. *)
 
 (** Run every test and exit: 0 all passed, 1 something failed, 2 a wrong command line, 3 nothing matched. [--help] lists the
     options. *)
-val main : ?app:App.t -> unit -> 'a
+val main : ?app:App.t -> ?libraries:bool -> unit -> 'a
 
 (** {!main}, returning the exit code. *)
-val run : ?app:App.t -> unit -> int
+val run : ?app:App.t -> ?libraries:bool -> unit -> int
 
 (**/**)
 

@@ -89,5 +89,5 @@ let () =
   Hunt_unit.beyond :=
     { libraries = (fun () -> List.sort_uniq compare (List.map (fun (s : Scenario.t) -> s.case.library) (Scenario.all ()))); run = run_scenarios }
 
-let run ?app:a () = Option.iter app a; Hunt_unit.run ()
-let main ?app () = exit (run ?app ())
+let run ?app:a ?libraries () = Option.iter app a; Hunt_unit.run ?libraries ()
+let main ?app ?libraries () = exit (run ?app ?libraries ())

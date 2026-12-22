@@ -93,17 +93,11 @@ module Ppx = struct
 end
 
 (* ── which tests a run owns ──
-   A library's inline tests belong to that library's runner. A test executable links libraries whose tests
-   registered too; they run in their own runner, never here. *)
+   A library's inline tests belong to that library's runner. A program that links the library has its tests registered too,
+   and runs them only when asked to, and only if the library has no runner. *)
 
-let under root file =
-  if String.starts_with ~prefix:"/" file then contains file ("/" ^ root) else String.starts_with ~prefix:root file
-
-let belongs ~library ~roots { case; _ } =
-  let in_roots () = roots = [] || List.exists (fun r -> under r case.file) roots in
-  match library with
-  | Some l -> (case.library = "" || String.equal case.library l) && in_roots ()
-  | None -> if roots = [] then case.library = "" else in_roots ()
+let belongs ~library ~libraries { case; _ } =
+  case.library = "" || match library with Some l -> String.equal case.library l | None -> libraries && not (Build.has_own_runner case.file)
 
 (* dune compiles a library's runner in .<library>.inline-tests/ *)
 let inline_library file =
@@ -121,8 +115,10 @@ let attempt body = match body () with () -> Ok () | exception e -> Error e
 
 let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s")
 
-let run_entries (o : Cli.t) entries =
+let run_entries ~libraries (o : Cli.t) entries =
   Budget_clock.with_lock @@ fun lock ->
+  let home = Sys.getcwd () in
+  Fun.protect ~finally:(fun () -> if libraries then Sys.chdir home) @@ fun () ->
   let passed = ref 0 and failed = ref 0 and changed = ref 0 and stop = ref false and timings = ref [] in
   let record e outcome ms =
     let c = e.case in
@@ -151,6 +147,7 @@ let run_entries (o : Cli.t) entries =
   List.iter
     (fun e ->
       if not !stop then begin
+        if libraries then Build.enter_library e.case.file;
         if Budget_clock.first lock then mark := Budget_clock.read ();
         let start = !mark in
         let outcome = attempt e.body in
@@ -165,6 +162,7 @@ let run_entries (o : Cli.t) entries =
     entries;
   Queue.iter
     (fun (e, before) ->
+      if libraries then Build.enter_library e.case.file;
       if not !stop then
         Budget_clock.alone lock (fun () ->
             let start = Budget_clock.read () in
@@ -206,7 +204,7 @@ type beyond = { libraries : unit -> string list; run : library:string option -> 
 
 let beyond = ref { libraries = (fun () -> []); run = (fun ~library:_ _ -> None) }
 
-let run_units ~library ~promote (o : Cli.t) own =
+let run_units ~library ~libraries ~promote (o : Cli.t) own =
   let chosen = List.filter (fun e -> Cli.named o e.case.name && Cli.from_file o e.case.file) own in
   if o.list then begin
     List.iter (fun e -> Printf.printf "unit  %s  %s\n" e.case.name (at e.case)) chosen;
@@ -214,31 +212,34 @@ let run_units ~library ~promote (o : Cli.t) own =
   end
   else if chosen = [] then None
   else begin
-    let passed, failed, changed, timings = run_entries o chosen in
+    let passed, failed, changed, timings = run_entries ~libraries o chosen in
     let written = changed = 0 || Golden.write_corrections () in
     Term.out ((if failed + changed > 0 then "\n" else "") ^ summary ~passed ~failed ~changed ~skipped:(List.length own - List.length chosen) timings);
+    if libraries && List.compare_lengths chosen own = 0 then
+      List.iter
+        (fun dir -> Term.out (Printf.sprintf "  nobody runs the tests of %s: name it in this runner's (libraries), or give it (inline_tests)\n" dir))
+        (Strays.find ~files:(List.map (fun e -> e.case.file) !registered));
     Report.write ~runner:(match library with Some l -> "unit-" ^ l | None -> "unit-" ^ program ());
     (* dune compares the .corrected file next, and that is what fails *)
     Some (if failed > 0 || (changed > 0 && not (written && (promote || Golden.updating ()))) then 1 else 0)
   end
 
-let run ?library ?(roots = []) ?(promote = false) ?options:o () =
+let run ?library ?(libraries = false) ?(promote = false) ?options:o () =
   Sys_stubs.setenv "HUNT_RUNNING" "1";
   let o = match o with Some o -> o | None -> Cli.get () in
-  let others = if library = None && roots = [] then List.filter (( <> ) "") (!beyond.libraries ()) else [] in
-  let mine e = belongs ~library ~roots e || List.mem e.case.library others in
+  let others = if library = None then List.filter (( <> ) "") (!beyond.libraries ()) else [] in
+  let mine e = belongs ~library ~libraries e || List.mem e.case.library others in
   let own = List.rev (List.filter mine !registered) in
   if not promote then Golden.accept := "HUNT_UPDATE=1";
-  let units = run_units ~library ~promote o own in
+  let units = run_units ~library ~libraries ~promote o own in
   let rest = if o.bail && units = Some 1 then None else !beyond.run ~library o in
   match units, rest with
   | None, None ->
     let elsewhere = !beyond.libraries () in
     let some = own <> [] || match library with Some l -> List.mem l elsewhere | None -> elsewhere <> [] in
-    let of_libraries = library <> None || roots <> [] in
-    if some && ((not of_libraries) || Cli.filtered_by_hand o) then (Term.out "  no test matches\n"; 3)
+    if some && (library = None || Cli.filtered_by_hand o) then (Term.out "  no test matches\n"; 3)
     (* a release build strips a library's tests: nothing to run is right there, and wrong in a program that is nothing but
        tests *)
-    else if of_libraries then 0
+    else if library <> None then 0
     else (Term.out "  no tests in this program: the library they are in was not linked whole (it wants (library_flags (-linkall))), or the build stripped them (a release build does; (pps hunt.ppx -hunt-keep) keeps them)\n"; 1)
   | _ -> if units = Some 1 || rest = Some 1 then 1 else 0

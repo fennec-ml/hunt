@@ -1,0 +1,4 @@
+  ok  a plain one (_ms) (test/libraries/plain/plain.ml:1)
+  ok  a file beside the dune file (_ms) (test/libraries/reads/deep/greeting.ml:1)
+  2 tests passed in _ms
+  nobody runs the tests of test/libraries/stray: name it in this runner's (libraries), or give it (inline_tests)

@@ -1,0 +1,24 @@
+; One runner for many libraries: the tests of plain and reads, each in its library's folder; not those of own, which has a
+; runner; and a word about stray, which nobody named.
+
+(executable
+ (name all)
+ (link_flags (-linkall))
+ (libraries hunt.unit plain reads own))
+
+(rule
+ (deps reads/greeting.txt)
+ (action
+  (with-stdout-to
+   output.txt
+   (setenv
+    NO_COLOR
+    1
+    (pipe-stdout
+     (run ./all.exe --verbose)
+     (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//"))))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff output.expected output.txt)))

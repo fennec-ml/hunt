@@ -1,0 +1,4 @@
+(library
+ (name plain)
+ (preprocess
+  (pps hunt.ppx)))

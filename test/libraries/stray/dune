@@ -1,0 +1,4 @@
+(library
+ (name stray)
+ (preprocess
+  (pps hunt.ppx)))

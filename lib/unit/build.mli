@@ -18,6 +18,16 @@ val in_source_dir : string -> string
 (** The copy of a source file (named from the workspace root, as the compiler does) next to this process. *)
 val find_source : string -> string option
 
+type library = { folder : string;  (** from the workspace, where its dune file is *) own_runner : bool  (** it says [(inline_tests)] *) }
+
+(** The library a source file belongs to. *)
+val library_of : workspace:string -> string -> library
+
+val has_own_runner : string -> bool
+
+(** Go to the folder dune runs that library's tests in, so that the files they read are found. *)
+val enter_library : string -> unit
+
 (** Write a file whole, creating its folders. *)
 val write : string -> string -> unit
 

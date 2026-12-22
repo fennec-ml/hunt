@@ -43,9 +43,11 @@ val test_unit : string -> (unit -> unit) -> unit
     [--grep] matched nothing.
 
     A program runs only the tests it registered itself; those of the libraries it links belong to their own
-    runners. [library] makes this the runner of that library; [roots] selects by source folder instead.
+    runners, unless [libraries] asks for them: then this is also the runner of every library linked whole that has no
+    [(inline_tests)] of its own, each test in its library's folder.
+    [library] makes it the runner of that library.
     [promote] says that dune compares the [.corrected] files afterwards. *)
-val run : ?library:string -> ?roots:string list -> ?promote:bool -> ?options:Cli.t -> unit -> int
+val run : ?library:string -> ?libraries:bool -> ?promote:bool -> ?options:Cli.t -> unit -> int
 
 (** How many tests are registered, everyone's. *)
 val count : unit -> int
