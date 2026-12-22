@@ -35,7 +35,12 @@ let run_group (w : Scenario.world) reporter ~together { app; members } =
     match app with
     | None -> each None
     | Some app -> (
-      try App.with_instance app (fun instance -> each (Some instance))
+      let from = Hunt_unit.Moment.passed () in
+      let ready instance =
+        if App.is_started app then Reporter.app_started reporter ~ms:((Hunt_unit.Moment.passed () -. from) *. 1000.);
+        each (Some instance)
+      in
+      try App.with_instance app ready
       with (Failure _ | Unix.Unix_error _ | Sys_error _) as e ->
         let first = List.hd members in
         Reporter.section reporter ~together first.case.name (fun section ->

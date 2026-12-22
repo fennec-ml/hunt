@@ -371,7 +371,7 @@ let dialog t text ~timeout =
 (* ── what a page downloads ── *)
 
 let downloading t =
-  let dir = Filename.temp_dir "hunt-download-" "" in
+  let dir = Leftovers.folder "download" in
   let done_, resolve = Eio.Promise.create () in
   let name = ref "" in
   t.downloading <-
@@ -383,7 +383,7 @@ let downloading t =
         | _ -> ());
   Context.downloads t.home [ ("behavior", str "allowAndName"); ("downloadPath", str dir); ("eventsEnabled", `Bool true) ];
   fun ~timeout ->
-    Fun.protect ~finally:(fun () -> t.downloading <- None; Context.downloads t.home [ ("behavior", str "deny") ]; Process.remove dir) @@ fun () ->
+    Fun.protect ~finally:(fun () -> t.downloading <- None; Context.downloads t.home [ ("behavior", str "deny") ]; Leftovers.remove dir) @@ fun () ->
     within t timeout (fun () -> Eio.Promise.await done_) (fun () -> if !name = "" then "nothing was downloaded" else !name ^ " did not arrive in time")
     |> Result.map (fun guid -> { Action.filename = !name; content_type = ""; data = Hunt_unit.Build.read (Filename.concat dir guid) })
 

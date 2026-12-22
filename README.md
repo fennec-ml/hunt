@@ -99,6 +99,9 @@ HTML that a function returns: `Page.texts "li" (render cart) = [ "Pears"; "Plums
 Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.
 
+A program whose data takes long to make has it made once: `Hunt.App.prepared` fills a folder, and each test file's instance gets
+a copy, which costs next to nothing on a file system that shares content.
+
 The program under test can live at another time, whatever it is written in. The pages it serves live there with it:
 
 ```ocaml
@@ -144,6 +147,7 @@ write by hand is there:
 | `accept_dialogs`, `expect_dialog` | `confirm` and `prompt`. No dialog ever holds a test up. |
 | `opened_by (click "text=Receipt")`, `downloaded_by (click "text=Export")` | The new tab, the file. |
 | `expect_screenshot "home"` | A picture kept beside the test. |
+| `Hunt.Http.(post "/api/orders" …)` | Requests to the same app, the quickest way to what a test needs before it starts. |
 | `expect_no_errors` | Nothing was logged, thrown, or missing: scripts, styles, pictures. |
 
 Every test starts from the same place, whatever the machine is set to: light colours, pages asked for in English, a window of 1280 by 800.
@@ -160,7 +164,8 @@ contexts, each in a new tab with nothing left of the one before.
 **Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
 in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
 
-**Nothing leaks.** Programs a test starts end with it, and so does whatever they started.
+**Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
+interrupted too, or killed, as dune does in watch mode when the next change comes.
 
 **Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached.
 

@@ -28,8 +28,6 @@ let at ?(endpoints = []) url =
 let command ?at_time ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =
   Command { argv; env; cwd; ready; endpoints; https; timeout; at_time }
 
-let temporary () = Filename.temp_dir "hunt-app-" ""
-
 (* Where the file system can, a copy shares its content with the original until one of them changes. *)
 let clone from to_ =
   let cp options = Sys.command (Filename.quote_command "cp" ~stderr:"/dev/null" (options @ [ from ^ "/."; to_ ])) = 0 in
@@ -38,8 +36,7 @@ let clone from to_ =
 
 let prepared fill app =
   let folder = Eio.Lazy.from_fun ~cancel:`Protect (fun () ->
-      let dir = temporary () in
-      at_exit (fun () -> Process.remove dir);
+      let dir = Leftovers.folder "app" in
       fill dir;
       dir)
   in
@@ -102,18 +99,18 @@ let rec with_instance ?(timeout = 30.) app f =
   let net = Eio.Stdenv.net env in
   match app with
   | Prepared { folder; app } ->
-    let folder = Eio.Lazy.force folder and own = temporary () in
-    Fun.protect ~finally:(fun () -> Process.remove own) (fun () -> clone folder own; with_instance ~timeout (app own) f)
+    let folder = Eio.Lazy.force folder and own = Leftovers.folder "app" in
+    Fun.protect ~finally:(fun () -> Leftovers.remove own) (fun () -> clone folder own; with_instance ~timeout (app own) f)
   | Running { url; endpoints } ->
     let url = Url.parse url in
     wait_ready ~net ~timeout ~process:None url Listening;
     f { url; endpoints; process = None }
   | Command { argv; env; cwd; ready; endpoints; https; timeout; at_time } ->
     let port = Ambient.free_port () in
-    let log = Filename.temp_file "hunt-app-" ".log" in
+    let log = Leftovers.file "app" ~suffix:".log" in
     let process = Process.start ?at_time ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
     Fun.protect
-      ~finally:(fun () -> Process.kill process; try Sys.remove log with Sys_error _ -> ())
+      ~finally:(fun () -> Process.kill process; Leftovers.remove log)
       (fun () ->
         let url = Url.parse (Url.local ~https port) in
         wait_ready ~net ~timeout ~process:(Some process) url ready;

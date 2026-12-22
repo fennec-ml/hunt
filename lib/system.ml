@@ -26,7 +26,7 @@ let rec copy_all from to_ =
 
 let copy sb from to_ = copy_all from (path sb to_)
 
-let rm sb p = Process.remove (path sb p)
+let rm sb p = Leftovers.remove (path sb p)
 
 let with_edit sb p transform f =
   let original = read sb p in
@@ -161,8 +161,8 @@ let evidence sb =
 let register ~manual case body =
   Scenario.add ~tier ~manual ~needs_app:false case (fun w _ section ->
       let started = Hunt_unit.Moment.passed () in
-      let sb = { dir = Filename.temp_dir ~temp_dir:(Lazy.force base) "hunt-" ""; processes = []; count = 0 } in
-      let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if not keep then Process.remove sb.dir in
+      let sb = { dir = Leftovers.folder ~within:(Lazy.force base) "system"; processes = []; count = 0 } in
+      let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if keep then Leftovers.keep sb.dir else Leftovers.remove sb.dir in
       match Scenario.limited w case ~default:300. (fun () -> body sb) with
       | () ->
         finish ~keep:false;

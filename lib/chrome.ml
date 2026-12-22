@@ -48,13 +48,13 @@ let arguments ~headed ~internet ~profile =
 (* the session of the browser itself *)
 let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed ~internet () =
   let binary = find () in
-  let profile = Filename.temp_dir "hunt-chrome-" "" in
+  let profile = Leftovers.folder "chrome" in
   let log = Filename.concat profile "output.log" in
   let process = Process.start ~log (binary :: arguments ~headed ~internet ~profile) in
   Eio.Switch.on_release sw (fun () ->
       Process.kill process;
       (* a helper of the browser may still be writing as it dies *)
-      let rec remove tries = try Process.remove profile with Unix.Unix_error _ | Sys_error _ -> if tries > 0 then (Unix.sleepf 0.02; remove (tries - 1)) in
+      let rec remove tries = try Leftovers.remove profile with Unix.Unix_error _ | Sys_error _ -> if tries > 0 then (Unix.sleepf 0.02; remove (tries - 1)) in
       remove 20);
   (* two lines, written when the browser is ready: the port, and where to connect *)
   let ready () =

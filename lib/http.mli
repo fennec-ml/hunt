@@ -286,3 +286,6 @@ val sink : (url:string -> received:(unit -> Stub.request list) -> unit) -> Stub.
 module Ppx : sig
   val suite : Hunt_unit.case -> (unit -> unit) -> unit
 end
+
+(** Requests in there go to this app: for a test of another kind. *)
+val beside : Scenario.world -> App.instance option -> (unit -> 'a) -> 'a

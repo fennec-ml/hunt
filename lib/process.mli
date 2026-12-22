@@ -47,6 +47,3 @@ val kill : t -> unit
 
 (** The end of a long text. *)
 val tail : ?max:int -> string -> string
-
-(** Remove a file or a whole folder; it may be gone already. *)
-val remove : string -> unit

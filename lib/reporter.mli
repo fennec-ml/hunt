@@ -25,6 +25,9 @@ val case : section -> tier:string -> ?grep:string -> case:Hunt_unit.case -> ms:f
 (** Tests left out because they run only when asked for, by tier. *)
 val manual : t -> (string * Hunt_unit.case) list -> unit
 
+(** An instance of the app was ready after so long. *)
+val app_started : t -> ms:float -> unit
+
 val failed : t -> bool
 
 (** The closing lines: the count, and how to run each failure again. *)

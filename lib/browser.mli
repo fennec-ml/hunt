@@ -18,6 +18,9 @@
     Each test has a page with cookies and storage of its own. A failed step reports every step before it, what the element
     looked like, what the page logged, and what usually causes this.
 
+    Requests go to the same app, and are the quickest way to what a test needs before it starts, or to see what came of it:
+    [Hunt.Http.post "/api/orders" ~json:order; page |> goto "/orders" |> ...]. They have cookies of their own.
+
     An element is named by a CSS selector, or as a person would: [text=Sign in] is the innermost element with exactly that
     text, [label=Email] the field with that label or placeholder. Both work after a CSS scope: [".cart text=Remove"].
     [li:has-text("Pears") button] is the button in the item that says so, [li nth=0] the first item and [nth=-1] the last,

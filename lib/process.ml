@@ -19,17 +19,7 @@ type t = {
   mutable read : string;  (* of the log, so far *)
 }
 
-(* every session still running, killed whatever way the runner ends short of SIGKILL *)
-let live : (int, unit) Hashtbl.t = Hashtbl.create 8
-
 let kill_group pid signal = try Unix.kill (-pid) signal with Unix.Unix_error _ -> ()
-
-let guard =
-  lazy
-    (at_exit (fun () -> Hashtbl.iter (fun pid () -> kill_group pid Sys.sigkill) live);
-     let stop code = Sys.Signal_handle (fun _ -> exit code) in
-     Sys.set_signal Sys.sigint (stop 130);
-     Sys.set_signal Sys.sigterm (stop 143))
 
 (* the given settings over the inherited ones *)
 let environment extra =
@@ -87,8 +77,7 @@ let prepare input ~log =
 
 let library =
   lazy
-    (let file = Filename.temp_file "hunt-clock-" ".so" in
-     at_exit (fun () -> try Sys.remove file with Sys_error _ -> ());
+    (let file = Leftovers.file "clock" ~suffix:".so" in
      Hunt_unit.Build.write file Clock_library.source;
      file)
 
@@ -135,7 +124,6 @@ let advance t seconds =
     Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> ignore (Unix.write fd b 0 8))
 
 let start ?at_time ?(env = []) ?(cwd = ".") ?(input = Nothing) ?(errors = "") ~log argv =
-  Lazy.force guard;
   if argv = [] then invalid_arg "hunt: an empty command";
   let clock, env = on_clock at_time ~log env in
   let stdin, output, ours = prepare input ~log in
@@ -143,7 +131,7 @@ let start ?at_time ?(env = []) ?(cwd = ".") ?(input = Nothing) ?(errors = "") ~l
   Fun.protect ~finally:(fun () -> if stdin <> no_descriptor then Unix.close stdin) @@ fun () ->
   match spawn (Array.of_list (locate (List.hd argv) :: List.tl argv)) (environment env) cwd (number stdin, number output, log, errors) with
   | pid ->
-    Hashtbl.replace live pid ();
+    Leftovers.started pid;
     { clock; pid; argv; log; input = ours; status = None; read = "" }
   | exception Unix.Unix_error (e, _, _) -> failwith (Printf.sprintf "cannot start %s: %s" (List.hd argv) (Unix.error_message e))
 
@@ -178,8 +166,6 @@ let send t s =
   | No_writer -> invalid_arg "hunt: this program was started without anything to send to; say ~input:Pipe or ~input:Terminal"
   | To_terminal (_, over) when Atomic.get over -> gone "it has ended"
   | To_pipe fd | To_terminal (fd, _) -> (
-    let was = if Sys.unix then Some (Sys.signal Sys.sigpipe Signal_ignore) else None in
-    Fun.protect ~finally:(fun () -> Option.iter (Sys.set_signal Sys.sigpipe) was) @@ fun () ->
     try ignore (Unix.write_substring fd s 0 (String.length s))
     with Unix.Unix_error (e, _, _) -> gone (Unix.error_message e))
 
@@ -199,7 +185,7 @@ let rec wait_until ~deadline ~sleep t =
 let kill t =
   kill_group t.pid Sys.sigkill;
   while alive t do Unix.sleepf 0.001 done;
-  Hashtbl.remove live t.pid;
+  Leftovers.ended t.pid;
   Option.iter (fun c -> try Sys.remove c.file with Sys_error _ -> ()) t.clock;
   match t.input with To_pipe _ -> close_input t | _ -> ()
 
@@ -213,11 +199,3 @@ let stop ?(grace = 2.) ~sleep t =
 let tail ?(max = 2000) s =
   let n = String.length s in
   if n <= max then s else "..." ^ String.sub s (n - max) max
-
-let rec remove p =
-  match (Unix.lstat p).st_kind with
-  | Unix.S_DIR ->
-    Array.iter (fun f -> remove (Filename.concat p f)) (Sys.readdir p);
-    Unix.rmdir p
-  | _ -> Unix.unlink p
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()

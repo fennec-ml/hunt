@@ -232,3 +232,8 @@ let%browser "a request that is seen, and goes on" = fun page ->
   |> refuses (expect_js "Promise.resolve(false)");
   assert (!asked = 2);
   page |> refuses (expect_js "Promise.reject(new Error('no'))")
+
+let%browser "requests beside the page" = fun page ->
+  Hunt.Http.(post "/login" ~form:[ ("name", "ada") ]; get "/shop" ~expect:[ status 200 ]);
+  page |> goto "/shop" |> ignore;
+  Hunt.Http.(get "/shop" ~expect:[ html_text "h1" "Shop" ])

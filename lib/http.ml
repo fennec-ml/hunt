@@ -321,11 +321,14 @@ let check name body =
   | None, Failed m -> failwith (name ^ ": " ^ m)
   | None, _ -> ()
 
+let session_of (w : Scenario.world) app section file =
+  { net = Eio.Stdenv.net w.env; clock = Eio.Stdenv.clock w.env; app; section; file; last = None; who = anyone (); checks = 0; kept = None; keep = None }
+
+let beside w app f = Eio.Fiber.with_binding key (session_of w app None "") f
+
 let register ?app (case : Hunt_unit.case) body =
   Scenario.add ~tier ?app case (fun w app section ->
-      let s =
-        { net = Eio.Stdenv.net w.env; clock = Eio.Stdenv.clock w.env; app; section = Some section; file = case.name; last = None; who = anyone (); checks = 0; kept = None; keep = None }
-      in
+      let s = session_of w app (Some section) case.name in
       Reporter.heading section case.name ~note:(match app with Some a -> Url.origin a.url | None -> "");
       let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key s (fun () -> Scenario.limited w case ~default:300. body)) in
       (* the checks reported themselves; a suite without any is one test *)

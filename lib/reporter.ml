@@ -8,6 +8,8 @@ type t = {
   mutable failed : (string * string) list; (* name, how to run it again *)
   mutable manual : int;
   mutable skipped : string list; (* why *)
+  mutable slow : (float * string) list; (* the slowest three *)
+  mutable starts : float list; (* what each instance of an app took until it was ready, in ms *)
   mutable running : string list;
   mutable drawn : bool;
 }
@@ -16,7 +18,7 @@ type t = {
 type section = { r : t; kept : Buffer.t option }
 
 let create ?(emit = Term.out) () =
-  { emit; started = Hunt_unit.Moment.passed (); passed = 0; failed = []; manual = 0; skipped = []; running = []; drawn = false }
+  { emit; started = Hunt_unit.Moment.passed (); passed = 0; failed = []; manual = 0; skipped = []; slow = []; starts = []; running = []; drawn = false }
 
 let clip n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 3)) ^ "..."
 
@@ -67,6 +69,7 @@ let rerun name = Printf.sprintf "%s --grep %s" (Option.value (Hunt_unit.Env.get 
 let case s ~tier ?grep ~(case : Hunt_unit.case) ~ms outcome =
   let grep = Option.value grep ~default:case.name in
   Report.add { tier; name = case.name; file = case.file; line = case.line; ms; outcome };
+  s.r.slow <- List.filteri (fun i _ -> i < 3) (List.sort (fun a b -> compare b a) ((ms, case.name) :: s.r.slow));
   let at = if case.file = "" then "" else Printf.sprintf "%s:%d" case.file case.line in
   match outcome with
   | Passed ->
@@ -86,22 +89,30 @@ let manual r cases =
       Report.add { tier; name = c.name; file = c.file; line = c.line; ms = 0.; outcome = Skipped "manual" })
     cases
 
+let app_started r ~ms = r.starts <- ms :: r.starts
 let failed r = r.failed <> []
+let seconds ms = if ms < 1000. then Printf.sprintf "%.0f ms" ms else Printf.sprintf "%.1f s" (ms /. 1000.)
 
 let finish r =
-  let seconds = Hunt_unit.Moment.passed () -. r.started in
-  let took = if seconds < 1. then Printf.sprintf "%.0f ms" (seconds *. 1000.) else Printf.sprintf "%.1f s" seconds in
-  let skipped =
+  let took = seconds ((Hunt_unit.Moment.passed () -. r.started) *. 1000.) in
+  let slow = List.filter (fun (ms, _) -> ms >= 1000.) r.slow and starting = List.fold_left ( +. ) 0. r.starts in
+  let notes =
     (if r.skipped = [] then [] else [ Report.skips (List.rev r.skipped) ])
-    @ if r.manual = 0 then [] else [ Printf.sprintf "%d manual, not run (--manual)" r.manual ]
+    @ (if r.manual = 0 then [] else [ Printf.sprintf "%d manual, not run (--manual)" r.manual ])
+    @ (if slow = [] then [] else [ "slowest " ^ String.concat ", " (List.map (fun (ms, name) -> name ^ " " ^ seconds ms) slow) ])
+    @ match r.starts with
+      | _ :: _ when starting >= 1000. ->
+        let n = List.length r.starts in
+        [ Printf.sprintf "the app started %s, %s each" (if n = 1 then "once" else Printf.sprintf "%d times" n) (seconds (starting /. float_of_int n)) ]
+      | _ -> []
   in
-  let skipped = String.concat "" (List.map (fun n -> Term.paint Dim (" · " ^ n)) skipped) in
+  let notes = String.concat "" (List.map (fun n -> Term.paint Dim (" · " ^ n)) notes) in
   match List.rev r.failed with
-  | [] -> commit r (Printf.sprintf "\n  %s%s\n" (Term.paint Green (Printf.sprintf "%d passed in %s" r.passed took)) skipped)
+  | [] -> commit r (Printf.sprintf "\n  %s%s\n" (Term.paint Green (Printf.sprintf "%d passed in %s" r.passed took)) notes)
   | failed ->
     let line (name, again) = Printf.sprintf "  %s  %s\n     %s\n" (Term.paint Red (Term.glyph ~unicode:"✗" ~ascii:"FAIL")) name (Term.paint Dim again) in
     commit r
       (Printf.sprintf "\n  %s%s\n%s"
          (Term.paint Red (Printf.sprintf "%d of %d failed in %s" (List.length failed) (List.length failed + r.passed) took))
-         skipped
+         notes
          (String.concat "" (List.map line failed)))
