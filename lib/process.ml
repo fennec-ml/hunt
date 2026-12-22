@@ -92,7 +92,8 @@ let library =
      Hunt_unit.Build.write file Clock_library.source;
      file)
 
-let preload = lazy (if Sys.file_exists "/usr/lib/dyld" then "DYLD_INSERT_LIBRARIES" else "LD_PRELOAD")
+let macos = lazy (Sys.file_exists "/usr/lib/dyld")
+let preload = lazy (if Lazy.force macos then "DYLD_INSERT_LIBRARIES" else "LD_PRELOAD")
 
 (* the clock, and the environment with it *)
 let on_clock at_time ~log env =

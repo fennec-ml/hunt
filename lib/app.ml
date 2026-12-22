@@ -12,6 +12,7 @@ type t =
       timeout : float;
       at_time : string option;
     }
+  | Prepared of { folder : string Eio.Lazy.t; app : string -> t }
 
 type instance = { url : Url.t; endpoints : (string * string) list; process : Process.t option }
 
@@ -26,6 +27,23 @@ let at ?(endpoints = []) url =
 
 let command ?at_time ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =
   Command { argv; env; cwd; ready; endpoints; https; timeout; at_time }
+
+let temporary () = Filename.temp_dir "hunt-app-" ""
+
+(* Where the file system can, a copy shares its content with the original until one of them changes. *)
+let clone from to_ =
+  let cp options = Sys.command (Filename.quote_command "cp" ~stderr:"/dev/null" (options @ [ from ^ "/."; to_ ])) = 0 in
+  let sharing = if Lazy.force Process.macos then [ "-cR" ] else [ "-R"; "--reflink=auto" ] in
+  if not (Eio_unix.run_in_systhread (fun () -> cp sharing || cp [ "-R" ])) then failwith ("cannot copy " ^ from)
+
+let prepared fill app =
+  let folder = Eio.Lazy.from_fun ~cancel:`Protect (fun () ->
+      let dir = temporary () in
+      at_exit (fun () -> Process.remove dir);
+      fill dir;
+      dir)
+  in
+  Prepared { folder; app }
 
 (* ── the contract with a harness ── *)
 
@@ -79,10 +97,13 @@ let wait_ready ~net ~timeout ~process (u : Url.t) ready =
   in
   wait 0.002
 
-let with_instance ?(timeout = 30.) app f =
+let rec with_instance ?(timeout = 30.) app f =
   Ambient.run @@ fun env ->
   let net = Eio.Stdenv.net env in
   match app with
+  | Prepared { folder; app } ->
+    let folder = Eio.Lazy.force folder and own = temporary () in
+    Fun.protect ~finally:(fun () -> Process.remove own) (fun () -> clone folder own; with_instance ~timeout (app own) f)
   | Running { url; endpoints } ->
     let url = Url.parse url in
     wait_ready ~net ~timeout ~process:None url Listening;
@@ -106,7 +127,7 @@ let advance instance seconds =
   | Some p -> Process.advance p seconds
   | None -> failwith "this app was not started here, so its clock is not ours to move"
 
-let is_started = function Command _ -> true | Running _ -> false
+let is_started = function Command _ | Prepared _ -> true | Running _ -> false
 
 let%test "endpoints survive the environment" =
   let pairs = [ ("web", "http://localhost:8201"); ("desk", "http://localhost:8202/a=b") ] in

@@ -26,7 +26,7 @@ module Cond = struct
     | Url_is of string
     | Actionable of string  (** visible, enabled, at rest, and nothing over it *)
     | Fits of string  (** nothing sticks out sideways: of the element, or for [""] of the window *)
-    | Js of string  (** a synchronous expression is true *)
+    | Js of string  (** an expression is true, or promises to be *)
     | No_errors
 
   let selector = function

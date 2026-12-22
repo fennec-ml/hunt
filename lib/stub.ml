@@ -2,20 +2,33 @@
    event loop included, and answers while the test itself waits. *)
 
 type request = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
-type mail = { from : string; recipients : string list; subject : string; headers : (string * string) list; body : string }
+type attachment = Mime.attachment = { filename : string; content_type : string; data : string }
 
-type reply = Reply of { status : int; headers : (string * string) list; body : string } | Pieces of { status : int; headers : (string * string) list; every : float; pieces : string list } | Hang_up | After of float * reply
+type mail = {
+  from : string;
+  recipients : string list;
+  subject : string;
+  text : string;
+  html : string;
+  attachments : attachment list;
+  headers : (string * string) list;
+  body : string;
+}
+
+type reply = Reply of { status : int; headers : (string * string) list; body : string } | Pieces of { status : int; headers : (string * string) list; every : float; pieces : string list } | Hang_up | Pass | After of float * reply
 
 let reply ?(status = 200) ?(headers = []) body = Reply { status; headers; body }
 let json ?status j = reply ?status ~headers:[ ("Content-Type", "application/json") ] (Yojson.Safe.to_string j)
 let stream ?(status = 200) ?(headers = []) ?(every = 0.) pieces = Pieces { status; headers; every; pieces }
 let hang_up = Hang_up
+let pass = Pass
 let after seconds r = After (seconds, r)
 
 let rec parts = function
-  | Reply { status; headers; body } -> (0., Some (status, headers, body))
-  | Pieces { status; headers; pieces; _ } -> (0., Some (status, headers, String.concat "" pieces))
-  | Hang_up -> (0., None)
+  | Reply { status; headers; body } -> (0., `Answer (status, headers, body))
+  | Pieces { status; headers; pieces; _ } -> (0., `Answer (status, headers, String.concat "" pieces))
+  | Hang_up -> (0., `Hang_up)
+  | Pass -> (0., `Pass)
   | After (s, r) -> let more, r = parts r in (s +. more, r)
 
 type 'a t = { port : int; scheme : string; socket : Unix.file_descr; lock : Mutex.t; mutable got : 'a list; mutable closed : bool }
@@ -69,9 +82,6 @@ let listen ?(port = 0) scheme serve =
 
 let line ic = let l = input_line ic in if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l
 
-let split_header l =
-  Option.map (fun i -> (String.trim (String.sub l 0 i), String.trim (String.sub l (i + 1) (String.length l - i - 1)))) (String.index_opt l ':')
-
 (* ── HTTP ── *)
 
 let decode s =
@@ -106,7 +116,7 @@ let request ~meth ~target ~headers ~body =
   in
   { meth; path = (if path = "" then "/" else path); query; headers; body }
 
-let rec read_headers ic = match line ic with "" -> [] | l -> ( match split_header l with Some h -> h :: read_headers ic | None -> read_headers ic)
+let rec read_headers ic = match line ic with "" -> [] | l -> ( match Mime.header l with Some h -> h :: read_headers ic | None -> read_headers ic)
 
 let rec read_chunks ic b =
   let l = line ic in
@@ -131,6 +141,7 @@ let read_request ic =
 let rec answer ~head oc = function
   | After (s, r) -> Thread.delay s; answer ~head oc r
   | Hang_up -> raise Exit
+  | Pass -> answer ~head oc (reply ~status:501 "this stub has nowhere to pass a request on to: Stub.pass is for intercept")
   | Pieces { status; headers; every; pieces } ->
     Printf.fprintf oc "HTTP/1.1 %d Stub\r\nTransfer-Encoding: chunked\r\n" status;
     List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;
@@ -179,16 +190,13 @@ let websocket ?port ?(greeting = []) ?(handler = fun _ -> []) () : string t =
 
 (* ── SMTP ── *)
 
-let rec unfold = function
-  | a :: b :: rest when b <> "" && (b.[0] = ' ' || b.[0] = '\t') -> unfold ((a ^ " " ^ String.trim b) :: rest)
-  | l :: rest -> l :: unfold rest
-  | [] -> []
-
 let parse_mail ~from ~recipients lines : mail =
   let rec split head = function "" :: rest -> (List.rev head, rest) | l :: rest -> split (l :: head) rest | [] -> (List.rev head, []) in
   let head, body = split [] lines in
-  let headers = List.filter_map split_header (unfold head) in
-  { from; recipients; subject = Option.value (Http_client.find "subject" headers) ~default:""; headers; body = String.concat "\n" body }
+  let headers = List.filter_map Mime.header (Mime.unfold head) and body = String.concat "\n" body in
+  let { Mime.text; html; attachments } = Mime.read ~headers body in
+  let headers = List.map (fun (k, v) -> (k, Mime.words v)) headers in
+  { from; recipients; subject = Option.value (Http_client.find "subject" headers) ~default:""; text; html; attachments; headers; body }
 
 let address l = match String.index_opt l '<', String.index_opt l '>' with Some i, Some j when j > i -> String.sub l (i + 1) (j - i - 1) | _ -> ""
 
@@ -224,4 +232,4 @@ let%test "query strings" = decode_pairs "a=1+2&b=%26%3d&c" = [ ("a", "1 2"); ("b
 
 let%test "a mail, its folded header joined" =
   let m = parse_mail ~from:"a@x" ~recipients:[ "b@x" ] [ "To: b@x"; "Subject: Your"; "  receipt"; ""; "Hello"; ""; "Bye" ] in
-  m.subject = "Your receipt" && m.body = "Hello\n\nBye"
+  m.subject = "Your receipt" && m.body = "Hello\n\nBye" && m.text = m.body

@@ -25,3 +25,14 @@ let%test_unit "mail" =
   Stub.close server;
   Hunt.Unit.check_eq "mail" ~expected:[ ("a@example.com", [ "b@example.com"; "c@example.com" ], "Receipt", "Thank you\n.") ]
     ~got:(List.map (fun (m : Stub.mail) -> (m.from, m.recipients, m.subject, m.body)) mails)
+
+let () =
+  let filled = ref 0 in
+  let app =
+    Hunt.App.prepared
+      (fun dir -> incr filled; Unix.mkdir (Filename.concat dir "data") 0o755; Out_channel.with_open_bin (Filename.concat dir "data/seed") (fun oc -> output_string oc "Pears"))
+      (fun dir -> Hunt.App.command ~env:(fun _ -> [ ("DEN", dir) ]) (fun port -> [ "app/server.exe"; string_of_int port ]))
+  in
+  suite "a folder prepared for the app" ~app (fun () ->
+      get "/den" ~expect:[ body_is "Pears" ];
+      assert (!filled = 1))

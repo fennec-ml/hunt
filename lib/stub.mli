@@ -45,6 +45,10 @@ val stream : ?status:int -> ?headers:(string * string) list -> ?every:float -> s
 (** Close the connection without an answer. *)
 val hang_up : reply
 
+(** Only for [Browser.intercept]: let the request go where it was going. So a test can count requests, refuse only the second one,
+    or make a real answer slow: [after 0.5 pass]. *)
+val pass : reply
+
 (** Take this many seconds first. *)
 val after : float -> reply -> reply
 
@@ -56,7 +60,20 @@ val websocket : ?port:int -> ?greeting:string list -> ?handler:(string -> string
 
 (** {1 Mail} *)
 
-type mail = { from : string; recipients : string list; subject : string; headers : (string * string) list; body : string }
+type attachment = { filename : string; content_type : string; data : string }
+
+(** As its reader sees it: decoded, with the text and the HTML apart, either [""] when the mail has none. [body] is as it was
+    sent. The link in a mail: [Hunt_unit.Page.attr "link^=Confirm" "href" mail.html]. *)
+type mail = {
+  from : string;
+  recipients : string list;
+  subject : string;
+  text : string;
+  html : string;
+  attachments : attachment list;
+  headers : (string * string) list;
+  body : string;
+}
 
 (** An SMTP server that takes everything, whatever the login. *)
 val smtp : unit -> mail t
@@ -82,7 +99,7 @@ val close : _ t -> unit
 
 (**/**)
 
-(** Seconds to wait, then status, headers and body, or no answer. *)
-val parts : reply -> float * (int * (string * string) list * string) option
+(** Seconds to wait, then what to do. *)
+val parts : reply -> float * [ `Answer of int * (string * string) list * string | `Hang_up | `Pass ]
 
 val request : meth:string -> target:string -> headers:(string * string) list -> body:string -> request

@@ -209,7 +209,7 @@ module type PAGE = sig
   (** The whole of it. *)
   val expect_url_is : string -> page -> page
 
-  (** A synchronous boolean JS expression becomes true. [descr] labels the step in a trace. *)
+  (** A JavaScript expression becomes true; one that is a promise is asked again until it promises something true. [descr] labels the step in a trace. *)
   val expect_js : ?descr:string -> string -> page -> page
 
   (** Alias of {!expect_js}, read as a wait rather than an assertion. *)
@@ -288,7 +288,8 @@ module type PAGE = sig
         |> intercept "https://js.stripe.com/*" (fun _ -> Hunt.Stub.hang_up)
         |> intercept "/api/prices" (fun _ -> Hunt.Stub.reply ~status:500 "")
         |> goto "/shop" |> expect_text ".notice" "Prices are not available"
-      ]} *)
+      ]}
+      {!Hunt.Stub.pass} lets one go on after all, once the test has seen it. *)
   val intercept : string -> (Stub.request -> Stub.reply) -> page -> page
 
   (** The value of the app's cookie, also of one that scripts cannot see. *)

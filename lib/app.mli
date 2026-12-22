@@ -34,6 +34,17 @@ val command :
   (int -> string list) ->
   t
 
+(** An app with a folder that takes long to fill, a database with a company in it: filled once, and every test file's instance
+    gets a copy of its own to change. A copy costs next to nothing where the file system can share content (APFS, Btrfs, XFS).
+    {[
+      let () = Hunt.app (Hunt.App.prepared
+          (fun dir -> Shop.Seed.write (Filename.concat dir "shop.db"))
+          (fun dir -> Hunt.App.command ~env:(fun _ -> [ ("DB", Filename.concat dir "shop.db") ]) (fun port -> ...)))
+    ]}
+    What fills it closes what it opened. It runs once for each runner; to keep the result from one run to the next, let a dune
+    rule make it. *)
+val prepared : (string -> unit) -> (string -> t) -> t
+
 (** Something already running: a staging server, a container. *)
 val at : ?endpoints:(string * string) list -> string -> t
 

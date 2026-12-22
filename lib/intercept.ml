@@ -56,5 +56,6 @@ let decide t ~sleep event =
       let wait, reply = Stub.parts (answer (Stub.request ~meth ~target ~headers:asked ~body:(Cdp.string (Cdp.field "postData" r)))) in
       if wait > 0. then sleep wait;
       match reply with
-      | Some (status, given, body) -> fulfil status given body
-      | None -> ("Fetch.failRequest", [ id; ("errorReason", str "ConnectionClosed") ]))
+      | `Answer (status, given, body) -> fulfil status given body
+      | `Pass -> ("Fetch.continueRequest", [ id ])
+      | `Hang_up -> ("Fetch.failRequest", [ id; ("errorReason", str "ConnectionClosed") ]))

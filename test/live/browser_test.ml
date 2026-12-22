@@ -221,3 +221,14 @@ let%browser "what every page starts with" = fun page ->
 
 let%browser "a picture to look at" = fun page ->
   page |> resize 375 300 |> goto "/shop" |> picture "shop" |> picture ~full:true "shop whole" |> picture ~selector:".cart" "cart" |> ignore
+
+let%browser "a request that is seen, and goes on" = fun page ->
+  let asked = ref 0 in
+  page
+  |> intercept "/found" (fun _ -> incr asked; if !asked = 2 then Hunt.Stub.hang_up else Hunt.Stub.pass)
+  |> goto "/shop"
+  |> expect_js "fetch('/found?q=a').then((r) => r.ok)"
+  |> expect_js "fetch('/found?q=a').then(() => false, () => true)"
+  |> refuses (expect_js "Promise.resolve(false)");
+  assert (!asked = 2);
+  page |> refuses (expect_js "Promise.reject(new Error('no'))")
