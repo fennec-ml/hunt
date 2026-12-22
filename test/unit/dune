@@ -2,8 +2,10 @@
 
 (library
  (name unit_tests)
- (libraries hunt.prop)
+ (libraries hunt.prop unix)
  (inline_tests
-  (deps golden.txt))
+  (deps
+   golden.txt
+   around_test.ml))
  (preprocess
   (pps hunt.ppx)))

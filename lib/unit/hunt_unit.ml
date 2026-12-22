@@ -10,12 +10,17 @@ module Budget = Budget
 module Cli = Cli
 module Report = Report
 module Slots = Slots
+module Moment = Moment
 module Html = Html
 module Selector = Selector
 module Page = Page
 include Text
 include Check
 include Surroundings
+
+let time = Moment.time
+let at_time = Moment.at_time
+
 include Registry
 
 (* ── what the ppx generates ── *)
@@ -77,6 +82,8 @@ let run_units ~library ~libraries ~promote (o : Cli.t) own =
 
 let run_all ?library ?(libraries = false) ?(promote = false) ?options:o () =
   Sys_stubs.setenv "HUNT_RUNNING" "1";
+  Sys_stubs.setenv "TZ" (Option.value (Env.get "HUNT_TZ") ~default:"UTC");
+  Moment.start ();
   let o = match o with Some o -> o | None -> Cli.get () in
   let others = if library = None then List.filter (( <> ) "") (!beyond.libraries ()) else [] in
   let mine e = belongs ~library ~libraries e || List.mem e.case.library others in

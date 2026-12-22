@@ -12,4 +12,5 @@ exception Skipped of string
 
 val skip : string -> 'a
 val median_ms : ?runs:int -> (unit -> 'a) -> float
+val allocated : (unit -> 'a) -> int
 val describe : exn -> string

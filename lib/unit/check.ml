@@ -27,8 +27,17 @@ let skip why = raise (Skipped why)
 
 let median_ms ?(runs = 9) f =
   ignore (Sys.opaque_identity (f ()));
-  let one _ = let from = Sys_stubs.now_ns () in ignore (Sys.opaque_identity (f ())); float (Sys_stubs.now_ns () - from) /. 1e6 in
+  (* its own time, as a budget has it: without the wait for a CPU that others had *)
+  let one _ = let from = Budget_clock.read () in ignore (Sys.opaque_identity (f ())); Budget_clock.own_ms from (Budget_clock.read ()) in
   List.nth (List.sort compare (List.init runs one)) (runs / 2)
+
+let allocated f =
+  ignore (Sys.opaque_identity (f ()));
+  let words () = let minor, promoted, major = Gc.counters () in minor +. major -. promoted in
+  let none = let from = words () in words () -. from in
+  let from = words () in
+  ignore (Sys.opaque_identity (f ()));
+  int_of_float (words () -. from -. none)
 
 let describe = function
   | Check_failed m | Failure m -> m

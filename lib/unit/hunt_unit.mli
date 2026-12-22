@@ -32,19 +32,32 @@ val fail : string -> 'a
     skipped, and why. Any kind of test can. *)
 val skip : string -> 'a
 
-(** How long this takes, in milliseconds: the median of so many [runs] (default 9), after one that does not count. For something
+(** How long this takes, in milliseconds: the median of so many [runs] (default 9), after one that does not count, and without the
+    time it waited for a CPU that other programs had. For something
     that must stay fast: [let%test "a page [budget 1s: many runs]" = median_ms (fun () -> render page) < 2.] *)
 val median_ms : ?runs:int -> (unit -> 'a) -> float
 
-(** {1 Around a test} *)
+(** How many words it allocates, after a first call that does not count. The same number every time, whatever else the machine
+    does, so a limit can be close: [let%test "no list on the way" = allocated (fun () -> route table "/orders/7") < 20]. A
+    program in bytecode allocates more. *)
+val allocated : (unit -> 'a) -> int
 
-(** [with_files [ ("app/config.json", "{}") ] (fun dir -> ...)] runs with a new folder that holds these files, and removes it
-    and all that was added. [with_files []] is an empty folder. *)
-val with_files : (string * string) list -> (string -> 'a) -> 'a
+(** {1 Around a test}
 
-(** What the function wrote to standard output, by whatever means, C code and other programs included. For the output of a
-    command: {[ let%golden "the usage" = printed (fun () -> Cli.usage ()) ]} *)
-val printed : (unit -> unit) -> string
+    Whatever the machine is set to, a test runs in UTC, as a server does. [HUNT_TZ=Europe/Berlin] chooses another zone for a run,
+    [with_env [ ("TZ", ...) ]] for a test. *)
+
+(** Seconds since 1970, to compare with: [time "2026-12-15"], [time "2026-12-15T09:30"], [time "2026-12-15T09:30:00+01:00"]; UTC
+    unless it says otherwise. *)
+val time : string -> float
+
+(** Run it at that time, for whatever asks for the time of day ([Unix.gettimeofday], [Ptime_clock], C); the clock goes on from
+    there.
+    {[ let%test "due today" = at_time "2026-12-31T23:59" (fun () -> Invoice.is_due invoice) ]}
+    [HUNT_NOW=2027-03-01 dune test --force] runs everything on another day: it finds the test that only passes this year. *)
+val at_time : string -> (unit -> 'a) -> 'a
+
+include module type of Surroundings
 
 exception Check_failed of string
 exception Skipped of string
@@ -98,6 +111,7 @@ module Budget = Budget
 module Cli = Cli
 module Report = Report
 module Slots = Slots
+module Moment = Moment
 module Html = Html
 module Selector = Selector
 module Page = Page

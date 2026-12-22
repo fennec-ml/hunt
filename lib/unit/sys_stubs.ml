@@ -8,11 +8,12 @@ external runnable_ns : unit -> int = "hunt_runnable_ns" [@@noalloc]
 external isatty_stdout : unit -> bool = "hunt_isatty_stdout"
 external getpid : unit -> int = "hunt_getpid" [@@noalloc]
 external setenv : string -> string -> unit = "hunt_setenv"
+external unsetenv : string -> unit = "hunt_unsetenv"
 external lock_open : string -> int = "hunt_lock_open"
 external lock_close : int -> unit = "hunt_lock_close"
 external lock : int -> int -> int -> unit = "hunt_lock"
-external divert_stdout : string -> int = "hunt_divert_stdout"
-external restore_stdout : int -> unit = "hunt_restore_stdout"
+external divert : int -> string -> int = "hunt_divert" (* descriptor 1 or 2 into this file; what it was *)
+external restore : int -> int -> unit = "hunt_restore"
 external is_link : string -> bool = "hunt_is_link"
 external custom_id : Obj.t -> string = "hunt_custom_id"
 
@@ -27,3 +28,9 @@ external queue_take : int -> int = "hunt_queue_take"
 external queue_close : int -> unit = "hunt_queue_close"
 external worker : string -> string array -> int -> int = "hunt_worker"
 external wait : int -> int = "hunt_wait"
+
+(* the time of day, and how far it is moved (hunt_clock.c) *)
+external real_ns : unit -> int = "hunt_real_ns"
+external clock_move : int -> unit = "hunt_move_clock"
+external clock_moved : unit -> int = "hunt_clock_moved_by"
+external clock_can_move : unit -> bool = "hunt_clock_can_move"

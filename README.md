@@ -99,6 +99,18 @@ HTML that a function returns: `Page.texts "li" (render cart) = [ "Pears"; "Plums
 Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.
 
+A plain function gives an inline test its surroundings, and takes them back afterwards:
+
+| | |
+|---|---|
+| `at_time "2026-12-31T23:59" f` | It is then, for whatever asks for the time of day; the clock goes on from there. |
+| `with_env [ ("SHOP_URL", "…") ] f` | These environment variables. |
+| `with_dir`, `with_files [ ("a.txt", "…") ] f` | A folder of its own. |
+| `printed (fun () -> …)` | What it wrote, C code and started programs included. |
+| `raised (fun () -> …)` | The exception. |
+| `allocated f < 20`, `median_ms f < 3.` | A limit on work. Both hold on a busy machine too. |
+| `lines_with "Printf.eprintf" (files ~ending:".ml" "../src") = []` | A rule about the source. |
+
 ## In the browser
 
 The mouse and the keyboard are the browser's own, so a page gets the events a person would cause. What else a project tends to
@@ -179,6 +191,8 @@ each failure prints the command that repeats it.
 | `HUNT_VERBOSE=1`, `--verbose` | Passing tests too. |
 | `HUNT_UPDATE=1` | Accept goldens in files, and screenshots. |
 | `HUNT_SEED=7`, `HUNT_COUNT=10000` | Other values, and more of them, for properties. |
+| `HUNT_NOW=2027-03-01` | Run on another day, to find the test that only passes this year. |
+| `HUNT_TZ=Europe/Berlin` | Run in another time zone. Otherwise it is UTC, whatever the machine is set to. |
 | `HUNT_REPORT=dir` | A JUnit file and a JSON-lines file for each runner. |
 | `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on, and those a test takes with `picture`. |
 | `HUNT_URL=https://…` | Test this address and start nothing. |

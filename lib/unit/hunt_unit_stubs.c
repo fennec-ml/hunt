@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -50,20 +51,20 @@ value hunt_isatty_stdout(value unit) {
   return Val_bool(isatty(1));
 }
 
-/* standard output into this file, until restored -> what it was */
-value hunt_divert_stdout(value path) {
-  int before = fcntl(1, F_DUPFD_CLOEXEC, 10);
-  int fd = open(String_val(path), O_WRONLY | O_TRUNC | O_CLOEXEC);
+/* descriptor 1 or 2 into this file, until restored -> what it was */
+value hunt_divert(value which, value path) {
+  int before = fcntl(Int_val(which), F_DUPFD_CLOEXEC, 10);
+  int fd = open(String_val(path), O_WRONLY | O_APPEND | O_CLOEXEC);
   if (fd >= 0) {
-    dup2(fd, 1);
+    dup2(fd, Int_val(which));
     close(fd);
   }
   return Val_int(before);
 }
 
-value hunt_restore_stdout(value before) {
+value hunt_restore(value which, value before) {
   if (Int_val(before) >= 0) {
-    dup2(Int_val(before), 1);
+    dup2(Int_val(before), Int_val(which));
     close(Int_val(before));
   }
   return Val_unit;
@@ -86,6 +87,13 @@ value hunt_custom_id(value v) {
 
 value hunt_setenv(value k, value v) {
   setenv(String_val(k), String_val(v), 1);
+  tzset();
+  return Val_unit;
+}
+
+value hunt_unsetenv(value k) {
+  unsetenv(String_val(k));
+  tzset();
   return Val_unit;
 }
 
@@ -283,3 +291,20 @@ value hunt_runnable_ns(value unit) {
   return Val_long(0);
 }
 #endif
+
+/* ── the time of day (hunt_clock.c) ── */
+
+extern void hunt_clock_move(int64_t);
+extern int64_t hunt_clock_moved(void);
+extern int64_t hunt_clock_real(void);
+
+value hunt_move_clock(value ns) { hunt_clock_move(Long_val(ns)); return Val_unit; }
+value hunt_clock_moved_by(value unit) { (void)unit; return Val_long(hunt_clock_moved()); }
+value hunt_real_ns(value unit) { (void)unit; return Val_long(hunt_clock_real()); }
+
+/* whether this program asks the clock above: not where these stubs are a library that ocamlrun loads */
+value hunt_clock_can_move(value unit) {
+  (void)unit;
+  Dl_info here, program;
+  return Val_bool(dladdr((void *)hunt_clock_move, &here) && dladdr((void *)caml_alloc_small, &program) && here.dli_fbase == program.dli_fbase);
+}

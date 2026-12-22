@@ -13,7 +13,7 @@
   (language c)
   (flags
    (:standard -O2))
-  (names hunt_unit_stubs))
+  (names hunt_unit_stubs hunt_clock))
  (js_of_ocaml
   (javascript_files hunt_unit_stubs.js))
  (private_modules

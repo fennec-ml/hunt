@@ -1,0 +1,114 @@
+/* The time of day, moved: gettimeofday, clock_gettime and time tell it with an offset. Clocks that only measure (monotonic,
+   CPU) are left alone, so waits and time limits are what they were.
+
+   Linked into a test program, these definitions are the ones its code calls. A program that hunt starts gets them as a library
+   loaded before its own ones (HUNT_PRELOADED), and reads the offset from the file named by HUNT_CLOCK, which the test may change at any
+   moment. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+
+static volatile int64_t own = 0;
+static volatile int64_t *offset = &own; /* nanoseconds */
+
+void hunt_clock_move(int64_t ns) { *offset = ns; }
+int64_t hunt_clock_moved(void) { return *offset; }
+
+/* what no clock moves: nanoseconds since 1970 */
+int64_t hunt_clock_real(void) {
+#if defined(__APPLE__)
+  return clock_gettime_nsec_np(CLOCK_REALTIME);
+#else
+  struct timespec t = {0};
+  syscall(SYS_clock_gettime, CLOCK_REALTIME, &t);
+  return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+#endif
+}
+
+__attribute__((constructor)) static void hunt_clock_start(void) {
+  const char *path = getenv("HUNT_CLOCK");
+  if (path == NULL || *path == 0) return;
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  void *shared = mmap(NULL, sizeof(int64_t), PROT_READ, MAP_SHARED, fd, 0);
+  close(fd);
+  if (shared != MAP_FAILED) offset = shared;
+}
+
+static int moves(clockid_t id) {
+  if (id == CLOCK_REALTIME) return 1;
+#if defined(CLOCK_REALTIME_COARSE)
+  if (id == CLOCK_REALTIME_COARSE) return 1;
+#endif
+  return 0;
+}
+
+static void add(clockid_t id, struct timespec *t) {
+  int64_t by = *offset;
+  if (by == 0 || !moves(id)) return;
+  int64_t ns = (int64_t)t->tv_sec * 1000000000 + t->tv_nsec + by;
+  t->tv_sec = ns / 1000000000;
+  t->tv_nsec = ns % 1000000000;
+}
+
+#if defined(__APPLE__)
+/* dyld swaps the calls of all other images, and this one still gets the real function */
+#define REPLACES(ours, theirs) \
+  __attribute__((used, section("__DATA,__interpose"))) static struct { const void *a, *b; } swap_##theirs = { (const void *)ours, (const void *)theirs };
+#endif
+
+static int real(clockid_t id, struct timespec *t) {
+#if defined(__APPLE__) && defined(HUNT_PRELOADED)
+  return clock_gettime(id, t);
+#else
+  static int (*f)(clockid_t, struct timespec *) = NULL;
+  if (f == NULL) f = (int (*)(clockid_t, struct timespec *))dlsym(RTLD_NEXT, "clock_gettime");
+#if defined(__linux__)
+  if (f == NULL) return syscall(SYS_clock_gettime, id, t);
+#endif
+  return f(id, t);
+#endif
+}
+
+int hunt_clock_gettime(clockid_t id, struct timespec *t) {
+  int r = real(id, t);
+  if (r == 0) add(id, t);
+  return r;
+}
+
+int hunt_gettimeofday(struct timeval *tv, void *zone) {
+  (void)zone;
+  struct timespec t;
+  hunt_clock_gettime(CLOCK_REALTIME, &t);
+  if (tv != NULL) {
+    tv->tv_sec = t.tv_sec;
+    tv->tv_usec = t.tv_nsec / 1000;
+  }
+  return 0;
+}
+
+time_t hunt_time(time_t *out) {
+  struct timespec t;
+  hunt_clock_gettime(CLOCK_REALTIME, &t);
+  if (out != NULL) *out = t.tv_sec;
+  return t.tv_sec;
+}
+
+#if defined(__APPLE__) && defined(HUNT_PRELOADED)
+REPLACES(hunt_clock_gettime, clock_gettime)
+REPLACES(hunt_gettimeofday, gettimeofday)
+REPLACES(hunt_time, time)
+#else
+int clock_gettime(clockid_t id, struct timespec *t) { return hunt_clock_gettime(id, t); }
+int gettimeofday(struct timeval *restrict tv, void *restrict zone) { return hunt_gettimeofday(tv, zone); }
+time_t time(time_t *out) { return hunt_time(out); }
+#endif

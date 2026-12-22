@@ -12,11 +12,39 @@ let with_files files f =
       List.iter (fun (name, content) -> Build.write (Filename.concat dir name) content) files;
       f dir)
 
-let printed f =
-  let flush () = Format.print_flush (); flush stdout in
+let printed ?(errors = false) f =
+  let flush () = Format.print_flush (); flush stdout; if errors then (Format.pp_print_flush Format.err_formatter (); flush stderr) in
   let file = Filename.temp_file "hunt-" ".out" in
+  let diverted which f =
+    let before = Sys_stubs.divert which file in
+    Fun.protect ~finally:(fun () -> flush (); Sys_stubs.restore which before) f
+  in
   Fun.protect ~finally:(fun () -> Sys.remove file) (fun () ->
       flush ();
-      let before = Sys_stubs.divert_stdout file in
-      Fun.protect ~finally:(fun () -> flush (); Sys_stubs.restore_stdout before) f;
+      diverted 1 (if errors then fun () -> diverted 2 f else f);
       Build.read file)
+
+let with_env vars f =
+  let set (name, value) = match value with Some v -> Sys_stubs.setenv name v | None -> Sys_stubs.unsetenv name in
+  let before = List.map (fun (name, _) -> (name, Sys.getenv_opt name)) vars in
+  Fun.protect ~finally:(fun () -> List.iter set (List.rev before)) (fun () ->
+      List.iter (fun (name, value) -> set (name, if value = "" then None else Some value)) vars;
+      f ())
+
+let files ?(ending = "") under =
+  let rec look path = match Sys.is_directory path with
+    | true -> Sys.readdir path |> Array.to_list |> List.sort compare |> List.filter (fun f -> f.[0] <> '.' && f <> "_build" && f <> "node_modules") |> List.concat_map (fun f -> look (Filename.concat path f))
+    | false -> if String.ends_with ~suffix:ending path then [ path ] else []
+    | exception Sys_error _ -> []
+  in
+  match look under with
+  | [] -> Check.fail (Printf.sprintf "no file %sunder %s (in %s): is it in the (deps) of these tests, as (source_tree %s)?" (if ending = "" then "" else "ending in " ^ ending ^ " ") under (Sys.getcwd ()) under)
+  | l -> l
+
+let lines_with text files =
+  List.concat_map
+    (fun file ->
+      String.split_on_char '\n' (Build.read file)
+      |> List.mapi (fun i l -> if Text.contains l text then Some (Printf.sprintf "%s:%d: %s" file (i + 1) (String.trim l)) else None)
+      |> List.filter_map Fun.id)
+    files
