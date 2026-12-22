@@ -38,3 +38,27 @@ let%browser "a step that cannot be done says why" = fun page ->
   page |> goto "/shop" |> expect_attr ".off" "disabled" "" |> ignore;
   Hunt.Unit.check_eq "count" ~expected:2 ~got:(read_count "section" page);
   Hunt.Unit.check_eq "url" ~expected:"/shop" ~got:(read_url page)
+
+(* Pages of one run take turns in the same browser context, so this is worth asking more than once. *)
+let nothing_is_left page =
+  let left =
+    {|(async () => [document.cookie, localStorage.length, sessionStorage.length, window.name, history.length,
+        (await indexedDB.databases()).length, (await caches.keys()).length].join())()|}
+  in
+  let leave =
+    {|(async () => {
+        document.cookie = "a=1"; localStorage.a = 1; sessionStorage.a = 1; window.name = "n"; history.pushState({}, "", "#z");
+        await (await caches.open("c")).put("/k", new Response("v"));
+        await new Promise(done => { const q = indexedDB.open("d", 1); q.onsuccess = () => { q.result.close(); done() } });
+        addEventListener("pagehide", () => { localStorage.late = 1 });
+        return "left" })()|}
+  in
+  page |> goto "/shop" |> ignore;
+  Hunt.Unit.check_eq "left by the test before" ~expected:",0,0,,2,0,0" ~got:(eval_get left page);
+  Hunt.Unit.check_eq "stored" ~expected:"left" ~got:(eval_get leave page)
+
+let%browser "nothing is left behind" = nothing_is_left
+let%browser "nor by this one" = nothing_is_left
+let%browser "a page that opens another" = fun page -> nothing_is_left page; ignore (eval_get "String(window.open('/login'))" page)
+let%browser "nor by that" = nothing_is_left
+let%browser "nor in the end" = nothing_is_left

@@ -1,20 +1,38 @@
-(* The page backend over a real browser. A test's page is a target in a browser context of its own, so nothing is shared
-   between tests. What happens inside the page is page.js. *)
+(* The page backend over a real browser. A test's page is a new tab in a browser context nobody else uses meanwhile, so
+   nothing is shared between tests. What happens inside the page is page.js. *)
 
 module J = Yojson.Safe
 module Cond = Backend.Cond
 module Diag = Backend.Diag
 
+(* ── contexts ──
+   What pages store belongs to their browser context: cookies, storage, caches. A new context means a new process, and a
+   short test would spend most of its time waiting for that. So a context is used again: every test gets a new tab, opened
+   while the last one still keeps the process alive, and what that one stored is wiped. If a test may have left more behind
+   than a wipe reaches, its context goes with it. *)
+module Context = struct
+  type t = {
+    browser : Cdp.t;
+    id : J.t;
+    origins : (string, unit) Hashtbl.t;  (* where its pages have been since the last wipe *)
+    mutable spoilt : bool;
+  }
+
+  let create browser =
+    { browser; id = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" []); origins = Hashtbl.create 4; spoilt = false }
+
+  let dispose c = ignore (Cdp.call c.browser "Target.disposeBrowserContext" [ ("browserContextId", c.id) ])
+end
+
 type t = {
   page : Cdp.t;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
+  target : string;
   mutable context : int option;  (* the main frame's current script context; None while a navigation replaces it *)
   arrived : Eio.Condition.t;  (* a context did *)
-  mutable frame : string;
   loaded : (string, unit) Hashtbl.t;  (* loader ids whose load event fired *)
   waiting : (string, unit Eio.Promise.u) Hashtbl.t;
-  browser : Cdp.t;  (* the connection every test shares *)
-  browser_context : J.t;
+  home : Context.t;
   mutable siblings : t list;
   open_another : unit -> t;
 }
@@ -33,7 +51,7 @@ let await_context t =
 let evaluate ?timeout t context expr =
   let r =
     Cdp.call ?timeout t.page "Runtime.evaluate"
-      (`Assoc [ ("contextId", `Int context); ("expression", `String expr); ("returnByValue", `Bool true); ("awaitPromise", `Bool true) ])
+      [ ("contextId", `Int context); ("expression", `String expr); ("returnByValue", `Bool true); ("awaitPromise", `Bool true) ]
   in
   match Cdp.path [ "exceptionDetails"; "exception"; "description" ] r, Cdp.field "exceptionDetails" r with
   | `String m, _ -> Cdp.fail "the page's script raised %s" m
@@ -102,7 +120,7 @@ let press t ~selector ~key =
   let send kind more =
     ignore
       (Cdp.call t.page "Input.dispatchKeyEvent"
-         (`Assoc ([ ("type", str kind); ("key", str (if key = "Space" then " " else key)); ("code", str code); ("windowsVirtualKeyCode", `Int virtual_key) ] @ more)))
+         ([ ("type", str kind); ("key", str (if key = "Space" then " " else key)); ("code", str code); ("windowsVirtualKeyCode", `Int virtual_key) ] @ more))
   in
   if text = "" then send "rawKeyDown" [] else send "keyDown" [ ("text", str text); ("unmodifiedText", str text) ];
   send "keyUp" []
@@ -148,7 +166,9 @@ let wait t cond ~timeout =
 (* ── navigating: over when the load event of this very navigation fires, known by its loader id ── *)
 
 let navigate t ~url ~timeout =
-  match Cdp.call ~timeout t.page "Page.navigate" (`Assoc [ ("url", str url) ]) with
+  (* the browser remembers a name and password given in an address *)
+  if String.contains url '@' then t.home.spoilt <- true;
+  match Cdp.call ~timeout t.page "Page.navigate" [ ("url", str url) ] with
   | exception Cdp.Protocol_error m -> failed (Backend_error m)
   | r -> (
     match Cdp.field "errorText" r, Cdp.field "loaderId" r with
@@ -169,9 +189,9 @@ let navigate t ~url ~timeout =
 let resize t ~width ~height =
   ignore
     (Cdp.call t.page "Emulation.setDeviceMetricsOverride"
-       (`Assoc [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool false) ]))
+       [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool false) ])
 
-let on_new_document t source = ignore (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" (`Assoc [ ("source", str source) ]))
+let on_new_document t source = ignore (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ])
 
 let at_time t time =
   match ask t (Printf.sprintf "new Date(%s).getTime()" (J.to_string (str time))) with
@@ -185,7 +205,7 @@ let at_time t time =
 
 let capture t clip =
   let clip = match clip with `Null -> [] | c -> [ ("clip", c); ("captureBeyondViewport", `Bool true) ] in
-  match Cdp.field "data" (Cdp.call t.page "Page.captureScreenshot" (`Assoc clip)) with
+  match Cdp.field "data" (Cdp.call t.page "Page.captureScreenshot" clip) with
   | `String s -> Base64.decode_exn s
   | _ -> Cdp.fail "no screenshot"
 
@@ -216,18 +236,22 @@ let picture_difference t before after =
 
 (* ── a page of its own ── *)
 
-let rec create ~sw ~(browser : Cdp.t) ~(chrome : Chrome.t) =
-  let context = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" (`Assoc [])) in
-  let target = Cdp.string (Cdp.field "targetId" (Cdp.call browser "Target.createTarget" (`Assoc [ ("url", str "about:blank"); ("browserContextId", context) ]))) in
-  let page = Chrome.connect_page ~sw chrome target in
+let rec create ~headed (home : Context.t) =
+  let target =
+    (* a hidden tab costs a third of one with a window, and is no different to its page *)
+    Cdp.string
+      (Cdp.field "targetId"
+         (Cdp.call home.browser "Target.createTarget" [ ("url", str "about:blank"); ("browserContextId", home.id); ("hidden", `Bool (not headed)) ]))
+  in
+  let page = Cdp.attach home.browser target in
   let t =
-    { page; clock = Chrome.clock chrome; context = None; arrived = Eio.Condition.create (); frame = target; loaded = Hashtbl.create 8;
-      waiting = Hashtbl.create 8; browser; browser_context = context; siblings = []; open_another = (fun () -> create ~sw ~browser ~chrome) }
+    { page; clock = page.connection.clock; target; context = None; arrived = Eio.Condition.create (); loaded = Hashtbl.create 8;
+      waiting = Hashtbl.create 8; home; siblings = []; open_another = (fun () -> create ~headed (Context.create home.browser)) }
   in
   (* listen first, then switch the events on: the first ones count *)
   Cdp.on page "Runtime.executionContextCreated" (fun p ->
       let c = Cdp.field "context" p in
-      if Cdp.path [ "auxData"; "isDefault" ] c = `Bool true && Cdp.path [ "auxData"; "frameId" ] c = `String t.frame then begin
+      if Cdp.path [ "auxData"; "isDefault" ] c = `Bool true && Cdp.path [ "auxData"; "frameId" ] c = `String target then begin
         t.context <- Some (Cdp.int (Cdp.field "id" c));
         Eio.Condition.broadcast t.arrived
       end);
@@ -239,10 +263,16 @@ let rec create ~sw ~(browser : Cdp.t) ~(chrome : Chrome.t) =
         Hashtbl.replace t.loaded loader ();
         Option.iter (fun resolve -> Hashtbl.remove t.waiting loader; Eio.Promise.resolve resolve ()) (Hashtbl.find_opt t.waiting loader)
       end);
-  let call name args () = ignore (Cdp.call page name (`Assoc args)) in
+  Cdp.on page "Page.frameNavigated" (fun p ->
+      match Cdp.path [ "frame"; "securityOrigin" ] p with
+      | `String o when String.starts_with ~prefix:"http" o -> Hashtbl.replace home.origins o ()
+      | _ -> ());
+  Cdp.on page "Page.windowOpen" (fun _ -> home.spoilt <- true);
+  let call name args () = ignore (Cdp.call page name args) in
   Eio.Fiber.all
     [ call "Runtime.enable" []; call "Page.enable" []; call "Page.setLifecycleEventsEnabled" [ ("enabled", `Bool true) ];
-      (fun () -> on_new_document t Page_script.source) ];
+      (fun () -> on_new_document t Page_script.source); call "Emulation.setFocusEmulationEnabled" [ ("enabled", `Bool true) ];
+      (fun () -> resize t ~width:1280 ~height:800) ];
   t
 
 let sibling t =
@@ -250,7 +280,32 @@ let sibling t =
   t.siblings <- s :: t.siblings;
   s
 
-(* the page, and those next to it, with everything they stored *)
-let rec dispose t =
-  List.iter dispose t.siblings;
-  ignore (Cdp.call t.browser "Target.disposeBrowserContext" (`Assoc [ ("browserContextId", t.browser_context) ]))
+let rec close_siblings t =
+  let siblings = t.siblings in
+  t.siblings <- [];
+  List.iter dispose siblings
+
+(* the page, those next to it, and everything they stored *)
+and dispose t =
+  close_siblings t;
+  Context.dispose t.home
+
+let wipe t =
+  let origin o () = ignore (Cdp.call t.page "Storage.clearDataForOrigin" [ ("origin", str o); ("storageTypes", str "all") ]) in
+  Eio.Fiber.all
+    ((fun () -> ignore (Cdp.call t.home.browser "Storage.clearCookies" [ ("browserContextId", t.home.id) ]))
+    :: (fun () -> ignore (Cdp.call t.page "Network.clearBrowserCache" []))
+    :: List.map origin (List.of_seq (Hashtbl.to_seq_keys t.home.origins)));
+  Hashtbl.reset t.home.origins
+
+(* A new tab in the same context, and nothing in it of what was before. The new one opens first, so that the process lives
+   on; the wipe waits until the last one is gone, since it could still store something. *)
+let renew last =
+  let t = create ~headed:false last.home in
+  close_siblings last;
+  ignore (Cdp.call last.home.browser "Target.closeTarget" [ ("targetId", str last.target) ]);
+  (match Eio.Time.with_timeout last.clock 5. (fun () -> Ok (Cdp.await_over last.page)) with
+   | Ok () -> ()
+   | Error `Timeout -> Cdp.fail "the last test's page does not close");
+  wipe t;
+  t

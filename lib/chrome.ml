@@ -20,21 +20,22 @@ let find () =
     | Some p -> p
     | None -> raise (No_browser "no Chrome or Chromium on this machine: install one, or set CHROME=/path/to/it"))
 
-type t = { port : int; path : string; net : [ `Generic | `Unix ] Eio.Net.ty Eio.Resource.t; clock : float Eio.Time.clock_ty Eio.Resource.t }
-
-let clock t = t.clock
-
 let arguments ~headed ~profile =
   (if headed then [] else [ "--headless=new"; "--hide-scrollbars"; "--mute-audio" ])
   (* a container has no user namespaces for the sandbox; the pages are the project's own *)
   @ (if Sys.file_exists "/proc" then [ "--no-sandbox"; "--disable-dev-shm-usage" ] else [])
   @ [ "--disable-gpu"; "--no-first-run"; "--no-default-browser-check"; "--disable-background-networking"; "--disable-extensions"; "--disable-sync";
-      "--disable-component-update"; "--disable-default-apps"; "--disable-features=Translate,MediaRouter,OptimizationHints";
+      "--disable-component-update"; "--disable-default-apps"; 
+      (* The pages of a browser context share one process, whatever site they show: starting one is most of what a short test
+         would wait for (see [Cdp_backend.Context]). Contexts never share. *)
+      "--renderer-process-limit=1"; "--disable-site-isolation-trials";
+      "--disable-features=Translate,MediaRouter,OptimizationHints,IsolateOrigins,site-per-process,SpareRendererForSitePerProcess";
       (* a page nobody looks at runs at full speed all the same *)
       "--disable-background-timer-throttling"; "--disable-backgrounding-occluded-windows"; "--disable-renderer-backgrounding";
       "--password-store=basic"; "--use-mock-keychain"; "--force-color-profile=srgb"; "--force-device-scale-factor=1"; "--window-size=1280,800";
       "--remote-debugging-port=0"; "--user-data-dir=" ^ profile; "about:blank" ]
 
+(* the session of the browser itself *)
 let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed () =
   let binary = find () in
   let profile = Filename.temp_dir "hunt-chrome-" "" in
@@ -62,8 +63,4 @@ let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed () =
       wait ()
   in
   let port, path = wait () in
-  { port; path; net = Eio.Stdenv.net env; clock = Eio.Stdenv.clock env }
-
-let connect_to ~sw t path = Cdp.attach ~sw (Cdp.ws_connect ~sw t.net ~port:t.port ~path) t.clock
-let connect ~sw t = connect_to ~sw t t.path
-let connect_page ~sw t target = connect_to ~sw t ("/devtools/page/" ^ target)
+  Cdp.connect ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ~port ~path
