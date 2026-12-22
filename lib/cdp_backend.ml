@@ -238,10 +238,9 @@ let picture_difference t before after =
 
 let rec create ~headed (home : Context.t) =
   let target =
-    (* a hidden tab costs a third of one with a window, and is no different to its page *)
     Cdp.string
       (Cdp.field "targetId"
-         (Cdp.call home.browser "Target.createTarget" [ ("url", str "about:blank"); ("browserContextId", home.id); ("hidden", `Bool (not headed)) ]))
+         (Cdp.call home.browser "Target.createTarget" [ ("url", str "about:blank"); ("browserContextId", home.id); ("hidden", `Bool (Chrome.hides_tabs ~headed)) ]))
   in
   let page = Cdp.attach home.browser target in
   let t =

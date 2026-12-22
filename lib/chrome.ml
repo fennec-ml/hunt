@@ -20,10 +20,16 @@ let find () =
     | Some p -> p
     | None -> raise (No_browser "no Chrome or Chromium on this machine: install one, or set CHROME=/path/to/it"))
 
+let linux = Sys.file_exists "/proc"
+
+(* A hidden tab costs a third of one with a window on macOS, and is no different to its page. On Linux it costs the same, and
+   Chrome never takes a picture of it. *)
+let hides_tabs ~headed = not (headed || linux)
+
 let arguments ~headed ~profile =
   (if headed then [] else [ "--headless=new"; "--hide-scrollbars"; "--mute-audio" ])
   (* a container has no user namespaces for the sandbox; the pages are the project's own *)
-  @ (if Sys.file_exists "/proc" then [ "--no-sandbox"; "--disable-dev-shm-usage" ] else [])
+  @ (if linux then [ "--no-sandbox"; "--disable-dev-shm-usage" ] else [])
   @ [ "--disable-gpu"; "--no-first-run"; "--no-default-browser-check"; "--disable-background-networking"; "--disable-extensions"; "--disable-sync";
       "--disable-component-update"; "--disable-default-apps"; 
       (* The pages of a browser context share one process, whatever site they show: starting one is most of what a short test

@@ -1,7 +1,8 @@
 (* A runner of many libraries names them in its dune file, and one that is not named there is tested by nobody: green, and
    untrue. So the run says which libraries of the workspace have tests that neither it nor a runner of their own runs. *)
 
-let tests = [ "let%test"; "let%golden"; "let%prop"; "let%http"; "let%browser"; "let%system" ]
+(* inline ones only: those against a running program often have a runner of their own *)
+let tests = [ "let%test"; "let%golden"; "let%prop" ]
 let skipped name = name = "" || name.[0] = '.' || name.[0] = '_' || name = "node_modules"
 let entries dir = match Sys.readdir dir with names -> List.sort compare (Array.to_list names) | exception Sys_error _ -> []
 
