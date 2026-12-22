@@ -70,7 +70,7 @@ let prepare input ~log =
     Hunt_unit.Build.write file s;
     (Unix.openfile file [ O_RDONLY; O_CLOEXEC ] 0, no_descriptor, No_writer)
   | Pipe -> pipe ()
-  | Terminal -> let ours, theirs = terminal 80 24 in (theirs, theirs, record ours log)
+  | Terminal -> let ours, theirs = Ambient.unless_opam_forbids (fun () -> terminal 80 24) in (theirs, theirs, record ours log)
 
 (* ── its clock ──
    unit/hunt_clock.c as a library, which this program carries with it, loaded before the libraries of the one it starts. *)
@@ -104,7 +104,7 @@ let moved t = Option.map (fun c -> c.by) t.clock
 
 let clock_arrived t =
   match t.clock with
-  | Some c when c.asked && Sys.file_exists c.file && (Hunt_unit.Build.read c.file).[8] = '\000' ->
+  | Some c when c.asked && Sys.file_exists c.file && String.get_int64_ne (Hunt_unit.Build.read c.file) 8 = 0L ->
     failwith
       (Printf.sprintf
          "at_time did not reach %s: the system keeps libraries from it. macOS does so for programs in /bin and /usr/bin and for what they start \

@@ -140,6 +140,10 @@ REPLACES(hunt_gettimeofday, gettimeofday)
 REPLACES(hunt_time, time)
 #else
 int clock_gettime(clockid_t id, struct timespec *t) { return hunt_clock_gettime(id, t); }
+#if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+int gettimeofday(struct timeval *restrict tv, struct timezone *restrict zone) { return hunt_gettimeofday(tv, zone); }
+#else
 int gettimeofday(struct timeval *restrict tv, void *restrict zone) { return hunt_gettimeofday(tv, zone); }
+#endif
 time_t time(time_t *out) { return hunt_time(out); }
 #endif

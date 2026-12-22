@@ -12,8 +12,14 @@ val sleep : float -> unit
 (** Try again until it stops raising, for [within] seconds (default 5), then raise the last reason. *)
 val eventually : ?within:float -> ?interval:float -> (unit -> 'a) -> 'a
 
-(** A loopback port nothing uses at the moment. *)
+(** A loopback port nothing uses at the moment, and that no connection will be given. *)
 val free_port : unit -> int
+
+(** Whether a server could have this port now. *)
+val is_free : int -> bool
+
+(** Skips the test if this needs a port or a terminal and opam is building in a sandbox without them. *)
+val unless_opam_forbids : (unit -> 'a) -> 'a
 
 (** Whether something listens on this loopback port. *)
 val port_open : int -> bool

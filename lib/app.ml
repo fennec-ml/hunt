@@ -115,16 +115,25 @@ let rec with_instance ?(timeout = 30.) app f =
     wait_ready ~net ~timeout ~process:None url Listening;
     f { url; endpoints; process = None }
   | Command { argv; env; cwd; ready; endpoints; https; timeout; at_time } ->
-    let port = Ambient.free_port () in
-    let log = Leftovers.file "app" ~suffix:".log" in
-    let process = Process.start ?at_time ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
-    Fun.protect
-      ~finally:(fun () -> Process.kill process; Leftovers.remove log)
-      (fun () ->
-        let url = Url.parse (Url.local ~https port) in
-        wait_ready ~net ~timeout ~process:(Some process) url ready;
-        Process.clock_arrived process;
-        f { url; endpoints = endpoints port; process = Some process })
+    let rec on_a_port tries =
+      let port = Ambient.free_port () in
+      let log = Leftovers.file "app" ~suffix:".log" in
+      let process = Process.start ?at_time ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
+      let url = Url.parse (Url.local ~https port) in
+      let result =
+        Fun.protect
+          ~finally:(fun () -> Process.kill process; Leftovers.remove log)
+          (fun () ->
+            match wait_ready ~net ~timeout ~process:(Some process) url ready with
+            | () ->
+              Process.clock_arrived process;
+              Some (f { url; endpoints = endpoints port; process = Some process })
+            (* another program was quicker *)
+            | exception Failure _ when tries > 1 && (not (Process.alive process)) && not (Ambient.is_free port) -> None)
+      in
+      match result with Some v -> v | None -> on_a_port (tries - 1)
+    in
+    on_a_port 5
 
 let moved instance = Option.bind instance.process Process.moved
 

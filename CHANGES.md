@@ -1,3 +1,10 @@
+# 0.1.1 (2026-12-23)
+
+- A port that another program takes before the app has it is no failure: the app starts again on another one. Ports come from
+  where the system gives none to connections.
+- Tests that need a port or a terminal are skipped while opam builds a package on macOS, whose sandbox has neither.
+- FreeBSD, and machines that store numbers with the highest byte first.
+
 # 0.1.0 (2026-12-22)
 
 First release as a package of its own. hunt was the testing library inside Fennec.

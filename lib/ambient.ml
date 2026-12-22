@@ -29,12 +29,27 @@ let eventually ?(within = 5.) ?(interval = 0.05) f =
   with (Failure _ | Hunt_unit.Check_failed _) as e ->
     failwith (Printf.sprintf "still not so after %.1f s: %s" within (Hunt_unit.describe e))
 
-let free_port () =
+(* On macOS, opam builds packages where no port and no terminal can be opened. Anywhere else that is a failure. *)
+let unless_opam_forbids f =
+  try f () with
+  | Unix.Unix_error (Unix.EPERM, ("bind" | "terminal"), _) when Sys.getenv_opt "OPAM_PACKAGE_NAME" <> None ->
+    Hunt_unit.skip "opam does not let a package open ports and terminals on this system"
+
+let is_free port =
   let fd = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
   Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
   Unix.setsockopt fd Unix.SO_REUSEADDR true;
-  Unix.bind fd (Unix.ADDR_INET (Unix.inet_addr_loopback, 0));
-  match Unix.getsockname fd with Unix.ADDR_INET (_, p) -> p | Unix.ADDR_UNIX _ -> assert false
+  match unless_opam_forbids (fun () -> Unix.bind fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port))) with
+  | () -> true
+  | exception Unix.Unix_error (Unix.(EADDRINUSE | EACCES), _, _) -> false
+
+(* Below the ports that systems give to connections, from 32768 on: one of those could be taken again before the program that
+   this one is for has it. *)
+let ports = Random.State.make_self_init ()
+
+let rec free_port () =
+  let port = 20_000 + Random.State.int ports 12_000 in
+  if is_free port then port else free_port ()
 
 let port_open port =
   let fd = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in

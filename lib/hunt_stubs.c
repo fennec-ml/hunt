@@ -10,7 +10,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -47,10 +49,56 @@ value hunt_terminal(value columns, value rows) {
   CAMLreturn(r);
 }
 
+#ifndef POSIX_SPAWN_SETSID
+extern char **environ;
+
+/* The same where posix_spawn makes no sessions, as on FreeBSD. Between fork and exec there is nothing but system calls. */
+static pid_t forked(value argv, value env, value cwd, value io) {
+  int in = Int_val(Field(io, 0)), out = Int_val(Field(io, 1));
+  const char *log = String_val(Field(io, 2)), *err = String_val(Field(io, 3)), *dir = String_val(cwd);
+  int tell[2], why = 0;
+  if (pipe(tell) != 0) uerror("spawn", Field(argv, 0));
+  fcntl(tell[0], F_SETFD, FD_CLOEXEC);
+  fcntl(tell[1], F_SETFD, FD_CLOEXEC);
+  char **a = strings(argv), **e = strings(env);
+  pid_t pid = fork();
+  if (pid == 0) {
+    sigset_t none;
+    signal(SIGPIPE, SIG_DFL);
+    signal(SIGINT, SIG_DFL);
+    signal(SIGTERM, SIG_DFL);
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+    setsid();
+    if (in < 0) in = open("/dev/null", O_RDONLY);
+    if (out < 0) out = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    int errors = *err != 0 ? open(err, O_WRONLY | O_CREAT | O_APPEND, 0644) : out;
+    if (in >= 0 && out >= 0 && errors >= 0 && dup2(in, 0) >= 0 && dup2(out, 1) >= 0 && dup2(errors, 2) >= 0 && chdir(dir) == 0) {
+      environ = e;
+      execvp(a[0], a);
+    }
+    why = errno;
+    (void)!write(tell[1], &why, sizeof why);
+    _exit(127);
+  }
+  if (pid < 0) why = errno;
+  free(a);
+  free(e);
+  close(tell[1]);
+  if (pid > 0 && read(tell[0], &why, sizeof why) == sizeof why) waitpid(pid, NULL, 0);
+  close(tell[0]);
+  if (why != 0) unix_error(why, "spawn", Field(argv, 0));
+  return pid;
+}
+#endif
+
 /* argv, environment, working folder, (stdin or -1 for none, a descriptor for the output or -1, else a file for it,
    a file for stderr or "" for the same) -> pid */
 value hunt_spawn(value argv, value env, value cwd, value io) {
   CAMLparam4(argv, env, cwd, io);
+#ifndef POSIX_SPAWN_SETSID
+  CAMLreturn(Val_long(forked(argv, env, cwd, io)));
+#else
   int in = Int_val(Field(io, 0)), out = Int_val(Field(io, 1));
   value log = Field(io, 2), err = Field(io, 3);
   posix_spawn_file_actions_t files;
@@ -90,4 +138,5 @@ value hunt_spawn(value argv, value env, value cwd, value io) {
   posix_spawnattr_destroy(&attr);
   if (failed != 0) unix_error(failed, "spawn", Field(argv, 0));
   CAMLreturn(Val_long(pid));
+#endif
 }

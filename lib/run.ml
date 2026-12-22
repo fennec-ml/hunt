@@ -40,12 +40,14 @@ let run_group (w : Scenario.world) reporter ~together { app; members } =
         if App.is_started app then Reporter.app_started reporter ~ms:((Hunt_unit.Moment.passed () -. from) *. 1000.);
         each (Some instance)
       in
-      try App.with_instance app ready
-      with (Failure _ | Unix.Unix_error _ | Sys_error _) as e ->
-        let first = List.hd members in
-        Reporter.section reporter ~together first.case.name (fun section ->
-            let rest = match List.length members - 1 with 0 -> "" | n -> Printf.sprintf "\nso %d more of this file did not run" n in
-            Reporter.case section ~tier:first.tier ~case:first.case ~ms:0. (Failed (Hunt_unit.describe e ^ rest))))
+      let without (s : Scenario.t) outcome =
+        Reporter.section reporter ~together s.case.name (fun section -> Reporter.case section ~tier:s.tier ~case:s.case ~ms:0. outcome)
+      in
+      try App.with_instance app ready with
+      | Hunt_unit.Skipped why -> List.iter (fun s -> without s (Skipped why)) members
+      | (Failure _ | Unix.Unix_error _ | Sys_error _) as e ->
+        let rest = match List.length members - 1 with 0 -> "" | n -> Printf.sprintf "\nso %d more of this file did not run" n in
+        without (List.hd members) (Failed (Hunt_unit.describe e ^ rest)))
 
 let warm (w : Scenario.world) scenarios =
   List.sort_uniq compare (List.map (fun (s : Scenario.t) -> s.tier) scenarios)

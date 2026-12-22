@@ -82,3 +82,20 @@ let%system "a server that dies is not waited for" = fun sb ->
   check "says why" (match wait_ready p ~port () with () -> false | exception e -> contains (Printexc.to_string e) "cannot open the database")
 
 let%system_manual "runs only when asked" = fun _ -> failwith "nobody asked"
+
+(* a port that another program takes at the last moment *)
+let () =
+  let others = ref [] in
+  let app =
+    Hunt.App.command (fun port ->
+        if List.length !others < 2 then begin
+          let socket = Unix.socket ~cloexec:true PF_INET SOCK_STREAM 0 in
+          Unix.bind socket (ADDR_INET (Unix.inet_addr_loopback, port));
+          others := socket :: !others
+        end;
+        [ "app/server.exe"; string_of_int port ])
+  in
+  Hunt.Http.(suite "an app whose port was taken" ~app (fun () ->
+      get "/" ~expect:[ status 200 ];
+      List.iter Unix.close !others;
+      Hunt_unit.check_eq "tries" ~expected:3 ~got:(List.length !others + 1)))

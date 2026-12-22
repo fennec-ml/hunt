@@ -61,7 +61,7 @@ let listen ?(port = 0) scheme serve =
   if Sys.unix then Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let socket = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
   Unix.setsockopt socket Unix.SO_REUSEADDR true;
-  Unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+  Ambient.unless_opam_forbids (fun () -> Unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port)));
   Unix.listen socket 64;
   let port = match Unix.getsockname socket with Unix.ADDR_INET (_, p) -> p | Unix.ADDR_UNIX _ -> assert false in
   let t = { port; scheme; lock = Mutex.create (); got = []; closed = false; stop = ignore } in
