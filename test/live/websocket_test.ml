@@ -24,5 +24,15 @@ let%http "a conversation" = fun () ->
       refused "the server closed the connection (4001)" (fun () -> Ws.receive ws));
   is "recorded" [ "héllo"; "both"; long ] (Stub.received room)
 
+let%http "many send at once, each message whole" = fun () ->
+  let room = Stub.websocket () in
+  Fun.protect ~finally:(fun () -> Stub.close room) @@ fun () ->
+  let messages = List.init 12 (fun i -> String.make 200_000 (Char.chr (97 + i))) in
+  websocket (Stub.url room) (fun ws ->
+      Eio.Fiber.List.iter (Ws.send ws) messages;
+      Ws.close ws;
+      ignore (Ws.closed ws));
+  is "every one" messages (List.sort compare (Stub.received room))
+
 let%http "a server that does not speak it" = fun () ->
   refused "answered 404" (fun () -> websocket "/nope" ignore)

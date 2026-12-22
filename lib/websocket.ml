@@ -3,31 +3,31 @@
 
 type event = Message of string | Closed of int * string | Failed of string
 
-type t = { sink : Eio.Flow.sink_ty Eio.Resource.t; events : event Eio.Stream.t; mutable over : event option; protocol : string option }
+type t = { writer : Ws_wire.writer; events : event Eio.Stream.t; mutable over : event option; protocol : string option }
 
 let write = Ws_wire.write
 
 let connect ~sw ~net ?headers ?protocols address =
-  let response, sink, reader = Ws_wire.open_ ~sw ~net ?headers ?protocols (Url.parse address) in
+  let response, writer, reader = Ws_wire.open_ ~sw ~net ?headers ?protocols (Url.parse address) in
   let events = Eio.Stream.create max_int in
-  let control = function Ws_wire.Ping s -> write sink (Pong s) | _ -> () in
+  let control = function Ws_wire.Ping s -> write writer (Pong s) | _ -> () in
   let rec listen () =
     match Ws_wire.read ~take:(fun n -> Eio.Buf_read.take n reader) ~masked:false ~control with
     | Text s | Binary s -> Eio.Stream.add events (Message s); listen ()
     | (Ping _ | Pong _) as c -> control c; listen ()
     | Close (code, reason) ->
       Eio.Stream.add events (Closed (code, reason));
-      (try write sink (Close (code, "")) with Eio.Io _ -> ())
+      (try write writer (Close (code, "")) with Eio.Io _ -> ())
     | exception (End_of_file | Eio.Io _) -> Eio.Stream.add events (Closed (1006, ""))
     | exception Ws_wire.Broken m -> Eio.Stream.add events (Failed m)
   in
   Eio.Fiber.fork_daemon ~sw (fun () -> listen (); `Stop_daemon);
-  { sink; events; over = None; protocol = Http_client.find "sec-websocket-protocol" response.headers }
+  { writer; events; over = None; protocol = Http_client.find "sec-websocket-protocol" response.headers }
 
 let protocol t = t.protocol
 
 let send ?(binary = false) t s =
-  try write t.sink (if binary then Binary s else Text s)
+  try write t.writer (if binary then Binary s else Text s)
   with Eio.Io _ -> failwith "the connection is closed, nothing can be sent"
 
 (* what ended the connection is the answer to every later question too *)
@@ -67,4 +67,4 @@ let closed ?(within = 5.) t =
   in
   wait ()
 
-let close ?(code = 1000) ?(reason = "") t = try write t.sink (Close (code, reason)) with Eio.Io _ -> ()
+let close ?(code = 1000) ?(reason = "") t = try write t.writer (Close (code, reason)) with Eio.Io _ -> ()

@@ -9,13 +9,13 @@ exception Protocol_error of string
 let fail fmt = Printf.ksprintf (fun s -> raise (Protocol_error s)) fmt
 
 (* ----------------------------------------------------------------- the connection *)
-type ws = { sink : Eio.Flow.sink_ty Eio.Resource.t; r : Eio.Buf_read.t }
+type ws = { writer : Ws_wire.writer; r : Eio.Buf_read.t }
 
 let ws_connect ~sw net ~port ~path : ws =
-  let _, sink, r = Ws_wire.open_ ~sw ~net (Url.parse (Printf.sprintf "ws://127.0.0.1:%d%s" port path)) in
-  { sink; r }
+  let _, writer, r = Ws_wire.open_ ~sw ~net (Url.parse (Printf.sprintf "ws://127.0.0.1:%d%s" port path)) in
+  { writer; r }
 
-let ws_send ws s = Ws_wire.write ws.sink (Text s)
+let ws_send ws s = Ws_wire.write ws.writer (Text s)
 
 let rec ws_recv ws =
   match Ws_wire.read ~take:(fun n -> Eio.Buf_read.take n ws.r) ~masked:false ~control:ignore with

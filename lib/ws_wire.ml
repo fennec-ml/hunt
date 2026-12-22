@@ -81,7 +81,11 @@ let accept key = Base64.encode_string Digestif.SHA1.(to_raw_string (digest_strin
 
 (* ── the client's connection ── *)
 
-let write sink m = Eio.Flow.copy_string (encode ~masked:true m) sink
+type writer = { sink : Eio.Flow.sink_ty Eio.Resource.t; turn : Eio.Mutex.t }
+
+(* A long frame leaves in several pieces, and other fibers run in between: each waits its turn, and a frame that has begun
+   is finished even if its test is over. *)
+let write w m = Eio.Mutex.use_ro w.turn (fun () -> Eio.Cancel.protect (fun () -> Eio.Flow.copy_string (encode ~masked:true m) w.sink))
 
 let open_ ~sw ~net ?(headers = []) ?(protocols = []) (url : Url.t) =
   let path = if url.path = "" then "/" else url.path in
@@ -95,7 +99,7 @@ let open_ ~sw ~net ?(headers = []) ?(protocols = []) (url : Url.t) =
     failwith (Printf.sprintf "%s is no WebSocket: the server answered %d%s" path response.status (if response.body = "" then "" else "\n" ^ Expect.preview response.body));
   if Http_client.find "sec-websocket-accept" response.headers <> Some (accept key) then
     failwith (path ^ ": the server's Sec-WebSocket-Accept does not answer the key it was sent");
-  (response, (flow :> Eio.Flow.sink_ty Eio.Resource.t), reader)
+  (response, { sink = (flow :> Eio.Flow.sink_ty Eio.Resource.t); turn = Eio.Mutex.create () }, reader)
 
 let%test "the accept key of RFC 6455" = accept "dGhlIHNhbXBsZSBub25jZQ==" = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
 let%test "the masked frame of RFC 6455" = encode ~masked:true (Text "Hello") = "\x81\x85\x37\xfa\x21\x3d\x7f\x9f\x4d\x51\x58"

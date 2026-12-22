@@ -22,10 +22,13 @@ val accept : string -> string
 
 (** {1 The client's connection} *)
 
+type writer
+
 (** Connect and shake hands: the server's answer, and the connection to write to and read from. Fails with the answer when the
     server declines. *)
 val open_ :
   sw:Eio.Switch.t -> net:_ Eio.Net.t -> ?headers:(string * string) list -> ?protocols:string list -> Url.t ->
-  Http_client.response * Eio.Flow.sink_ty Eio.Resource.t * Eio.Buf_read.t
+  Http_client.response * writer * Eio.Buf_read.t
 
-val write : _ Eio.Flow.sink -> message -> unit
+(** Whole frames, however many fibers write. *)
+val write : writer -> message -> unit
