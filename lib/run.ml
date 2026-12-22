@@ -1,4 +1,5 @@
 module Cli = Hunt_unit.Cli
+module Slots = Hunt_unit.Slots
 
 (* Scenarios that share an app share its state, so they run one after another, in order; an app of its own per
    file is what lets files run side by side. *)
@@ -48,16 +49,39 @@ let warm (w : Scenario.world) scenarios =
            (fun warm -> Eio.Fiber.fork_daemon ~sw:w.sw (fun () -> warm w (List.length own); `Stop_daemon))
            (List.hd own).warm)
 
+(* One after another, and others beside it: as many as there is room for on the machine, asked again and again, since what
+   the first ones need shows only once they run. When there is no room at all, one of them stops. *)
+let as_there_is_room run groups =
+  let queue = Queue.of_seq (List.to_seq groups) in
+  let watch = Slots.watch () and others = ref 0 and one_less = ref false in
+  let rec work ~leave = if not (Queue.is_empty queue || leave ()) then (run (Queue.take queue); work ~leave) in
+  let leave () = !one_less && !others > 1 && (one_less := false; true) in
+  Eio.Switch.run @@ fun sw ->
+  let join slot =
+    incr others;
+    Eio.Fiber.fork ~sw (fun () -> Fun.protect ~finally:(fun () -> decr others; Slots.give slot) (fun () -> work ~leave))
+  in
+  let rec look most =
+    let room = Slots.room watch in
+    one_less := room = 0;
+    for _ = 1 to min (min most room) (Queue.length queue - 1) do Option.iter join (Slots.take ()) done;
+    if not (Queue.is_empty queue) then (Ambient.sleep 0.25; look 2)
+  in
+  Eio.Fiber.fork_daemon ~sw (fun () -> look (max 1 (Domain.recommended_domain_count () / 2)); `Stop_daemon);
+  work ~leave:(fun () -> false)
+
 let run_all w reporter ~app scenarios =
   warm w scenarios;
   let alone, shared = split ~app scenarios in
-  let side_by_side jobs groups =
-    let jobs = min jobs (List.length groups) in
-    Eio.Fiber.List.iter ~max_fibers:(max 1 jobs) (run_group w reporter ~together:(jobs > 1)) groups
-  in
-  let options = w.Scenario.options in
-  side_by_side (Option.value options.jobs ~default:(max 1 (Domain.recommended_domain_count () / 2))) alone;
-  side_by_side (Option.value options.jobs ~default:1) shared
+  let run ~together = run_group w reporter ~together in
+  match w.options.jobs with
+  | Some jobs ->
+    let at_once jobs groups = Eio.Fiber.List.iter ~max_fibers:jobs (run ~together:(min jobs (List.length groups) > 1)) groups in
+    at_once jobs alone;
+    at_once jobs shared
+  | None ->
+    as_there_is_room (run ~together:(List.compare_length_with alone 1 > 0)) alone;
+    List.iter (run ~together:false) shared
 
 let default_app : App.t option ref = ref None
 let app a = default_app := Some a

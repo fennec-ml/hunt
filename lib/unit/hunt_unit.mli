@@ -71,6 +71,7 @@ module Golden = Golden
 module Budget = Budget
 module Cli = Cli
 module Report = Report
+module Slots = Slots
 
 (**/**)
 

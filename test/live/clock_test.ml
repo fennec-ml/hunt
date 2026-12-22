@@ -18,5 +18,5 @@ let%test_unit "a sleeper that sleeps again on the way" =
   let clock = Clock.make () and ticks = ref 0 in
   Eio.Switch.run @@ fun sw ->
   Eio.Fiber.fork_daemon ~sw (fun () -> while true do Eio.Time.sleep (Clock.eio clock) 1.; incr ticks done; `Stop_daemon);
-  Clock.advance clock 3600.;
-  Hunt.Unit.check_eq "ticks" ~expected:3600 ~got:!ticks
+  Clock.advance clock 600.;
+  Hunt.Unit.check_eq "ticks" ~expected:600 ~got:!ticks

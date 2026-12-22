@@ -10,7 +10,7 @@ val own_ms : reading -> reading -> float
 (** Milliseconds on the wall between two readings. *)
 val ms : reading -> reading -> float
 
-(** The part of the time between them that it waited for a CPU. *)
+(** Of the time between them that it wanted a CPU, the part it had to wait for one. *)
 val waited_share : reading -> reading -> float
 
 type lock

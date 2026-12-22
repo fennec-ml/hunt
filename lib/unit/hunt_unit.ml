@@ -9,6 +9,7 @@ module Golden = Golden
 module Budget = Budget
 module Cli = Cli
 module Report = Report
+module Slots = Slots
 include Text
 
 (* ── what a failure says ── *)
@@ -177,21 +178,22 @@ let by_file entries =
 type said = Result of int * outcome * float | Corrected of (string * (Source.span * string) list)
 
 let patience_ms = 100. (* what a run may take before it is worth another process *)
-let crowded = 0.3 (* the part of the time spent waiting for a CPU from which on more processes would only wait more *)
+let crowded = 0.6 (* the part of its time a worker may wait for a CPU before it leaves *)
 
 (* Most runs are over before a second process has started. One that is not hands what is left to a queue and hires as time
-   goes by: twice as many whenever it has taken twice as long, as far as there are free slots and the machine keeps up. *)
+   goes by: twice as many whenever it has taken twice as long, as far as there is room. *)
 let share_out ~alone ~home files =
   let started = Budget_clock.read () and watch = Slots.watch () in
   let at = ref 0 and team = ref None and hired = ref 0 and hire_at = ref patience_ms in
   let hire t =
     hire_at := !hire_at *. 2.;
-    if Slots.waiting watch < crowded then begin
+    match min (max 2 !hired) (Slots.room watch) with
+    | 0 -> ()
+    | n ->
       let here = Sys.getcwd () in
       Sys.chdir home;
-      for _ = 1 to min (max 2 !hired) (Slots.free ()) do Workers.hire t; incr hired done;
+      for _ = 1 to n do Workers.hire t; incr hired done;
       Sys.chdir here
-    end
   in
   let next () =
     let left = Array.length files - !at in
@@ -212,7 +214,7 @@ let run_worker ~libraries entries =
       | None -> ()
       | Some _ ->
         let watch = Slots.watch () and busy = ref false in
-        let next () = if !busy then None else (busy := Slots.waiting watch > 2. *. crowded; next ()) in
+        let next () = if !busy then None else (busy := Slots.waiting watch > crowded; next ()) in
         run_files ~libraries ~next ~record:(fun at outcome ms -> report (Result (at, outcome, ms)); true) (by_file entries);
         List.iter (fun c -> report (Corrected c)) (Golden.corrected ()))
 

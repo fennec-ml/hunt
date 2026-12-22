@@ -15,6 +15,7 @@ external custom_id : Obj.t -> string = "hunt_custom_id"
 
 (* slots and workers *)
 external cpus : unit -> int = "hunt_cpus"
+external cpu_ticks : unit -> int * int = "hunt_cpu_ticks"
 external slot_take : int -> int -> bool = "hunt_slot_take"
 external slot_give : int -> int -> unit = "hunt_slot_give"
 external slot_free : int -> int -> bool = "hunt_slot_free"

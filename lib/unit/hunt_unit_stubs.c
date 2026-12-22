@@ -13,10 +13,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <spawn.h>
+#include <stdio.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/resource.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#endif
 
 extern char **environ;
 
@@ -97,6 +101,36 @@ value hunt_cpus(value unit) {
   (void)unit;
   long n = sysconf(_SC_NPROCESSORS_ONLN);
   return Val_long(n < 1 ? 1 : n);
+}
+
+/* clock ticks of all CPUs since the machine started: (idle, all). (0, 0) where the system does not say. */
+value hunt_cpu_ticks(value unit) {
+  (void)unit;
+  uint64_t idle = 0, all = 0;
+#if defined(__APPLE__)
+  static mach_port_t host;
+  host_cpu_load_info_data_t load;
+  mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+  if (host == 0) host = mach_host_self();
+  if (host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&load, &count) == KERN_SUCCESS) {
+    for (int i = 0; i < CPU_STATE_MAX; i++) all += load.cpu_ticks[i];
+    idle = load.cpu_ticks[CPU_STATE_IDLE];
+  }
+#elif defined(__linux__)
+  unsigned long long t[8] = {0}; /* user nice system idle iowait irq softirq steal */
+  FILE *f = fopen("/proc/stat", "r");
+  if (f != NULL) {
+    if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", t, t + 1, t + 2, t + 3, t + 4, t + 5, t + 6, t + 7) >= 4) {
+      for (int i = 0; i < 8; i++) all += t[i];
+      idle = t[3] + t[4];
+    }
+    fclose(f);
+  }
+#endif
+  value r = caml_alloc_small(2, 0);
+  Field(r, 0) = Val_long((intnat)idle);
+  Field(r, 1) = Val_long((intnat)all);
+  return r;
 }
 
 static int slot(value fd, value i, int command, int type) {

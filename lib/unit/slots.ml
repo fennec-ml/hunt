@@ -24,17 +24,28 @@ let free () =
   ignore (first (fun i -> if Lazy.force file < 0 || Sys_stubs.slot_free (Lazy.force file) i then incr count; false));
   !count
 
-(* ── is the machine keeping up? ── *)
+(* ── what the machine has left ── *)
 
-type watch = { mutable since : Budget_clock.reading }
+type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int }
 
-let watch () = { since = Budget_clock.read () }
+let watch () = { reading = Budget_clock.read (); ticks = Sys_stubs.cpu_ticks () }
+
+(* a moment says nothing *)
+let long_enough w = Budget_clock.ms w.reading (Budget_clock.read ()) >= 50.
 
 let waiting w =
-  let now = Budget_clock.read () in
-  if Budget_clock.ms w.since now < 50. then 0. (* a moment says nothing *)
+  if not (long_enough w) then 0.
   else begin
-    let share = Budget_clock.waited_share w.since now in
-    w.since <- now;
+    let now = Budget_clock.read () in
+    let share = Budget_clock.waited_share w.reading now in
+    w.reading <- now;
     share
   end
+
+let idle_cpus w =
+  let idle, all = w.ticks and idle', all' = Sys_stubs.cpu_ticks () in
+  w.ticks <- (idle', all');
+  if all' <= all then float_of_int (Lazy.force cpus) /. 2. (* it does not say *)
+  else float_of_int (Lazy.force cpus * (idle' - idle)) /. float_of_int (all' - all)
+
+let room w = min (free ()) (int_of_float (idle_cpus w))
