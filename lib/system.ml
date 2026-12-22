@@ -130,7 +130,7 @@ let register ~manual case body =
         (match e with Eio.Cancel.Cancelled _ -> raise e | _ -> ());
         Reporter.case section ~tier ~case ~ms (Failed detail))
 
-let test ?(manual = false) name body = register ~manual (Scenario.by_hand name) body
+let test ?(manual = false) name body = register ~manual (Hunt_unit.by_hand name) body
 
 module Ppx = struct
   let test = register ~manual:false

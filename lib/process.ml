@@ -1,6 +1,6 @@
 external spawn : string array -> string array -> string -> string -> int = "hunt_spawn"
 
-type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option }
+type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option; mutable read : string  (* of the log, so far *) }
 
 (* every session still running, killed whatever way the runner ends short of SIGKILL *)
 let live : (int, unit) Hashtbl.t = Hashtbl.create 8
@@ -38,7 +38,7 @@ let start ?(env = []) ?(cwd = ".") ~log argv =
   match spawn (Array.of_list (locate (List.hd argv) :: List.tl argv)) (environment env) cwd log with
   | pid ->
     Hashtbl.replace live pid ();
-    { pid; argv; log; status = None }
+    { pid; argv; log; status = None; read = "" }
   | exception Unix.Unix_error (e, _, _) -> failwith (Printf.sprintf "cannot start %s: %s" (List.hd argv) (Unix.error_message e))
 
 let status t =
@@ -51,7 +51,16 @@ let status t =
   t.status
 
 let alive t = status t = None
-let output t = try In_channel.with_open_bin t.log In_channel.input_all with Sys_error _ -> ""
+
+(* a wait asks again and again, and a log only ever grows *)
+let output t =
+  (try
+     let known = String.length t.read in
+     if (Unix.stat t.log).st_size > known then
+       In_channel.with_open_bin t.log (fun ic -> In_channel.seek ic (Int64.of_int known); t.read <- t.read ^ In_channel.input_all ic)
+   with Sys_error _ | Unix.Unix_error _ -> ());
+  t.read
+
 let signal t s = if alive t then try Unix.kill t.pid s with Unix.Unix_error _ -> ()
 
 let rec wait_until ~deadline ~sleep t =

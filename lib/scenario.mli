@@ -19,9 +19,6 @@ val add :
 
 val all : unit -> t list
 
-(** The case of a test registered without the ppx. *)
-val by_hand : string -> Hunt_unit.case
-
 (** The test ran past its budget, in seconds. *)
 exception Too_long of float
 

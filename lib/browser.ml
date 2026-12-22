@@ -103,7 +103,7 @@ let register ?app (case : Hunt_unit.case) body =
       | Some failure -> report (Failed (Failure.render ~color:(Hunt_unit.Term.caps ()).color failure))
       | exception (Chrome.No_browser m | Cdp.Protocol_error m) -> report (Failed m))
 
-let test ?app name body = register ?app (Scenario.by_hand name) (fun page -> body page)
+let test ?app name body = register ?app (Hunt_unit.by_hand name) (fun page -> body page)
 
 module Ppx = struct
   let test case body = register case body

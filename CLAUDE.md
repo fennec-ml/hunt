@@ -5,8 +5,11 @@ forms, `lib` the kinds that need a running program.
 
 ```sh
 dune build @default @runtest   # everything; green before every commit
-bench/scale.sh 6 4 50          # what hunt costs a large project; compare before and after, on the same machine
+bench/scale.sh                 # what hunt costs a project of many libraries
+bench/running.sh               # what it costs to test a running program, over HTTP and in a browser
 ```
+
+Compare a benchmark only with another run on the same machine, a moment before or after.
 
 - `hunt.unit` has no dependencies and no Unix: it links into whatever a library links into, browser bundles included. What it
   needs from the system is a C stub with a JavaScript twin.
@@ -14,6 +17,7 @@ bench/scale.sh 6 4 50          # what hunt costs a large project; compare before
   report.
 - A scenario kind registers with `Scenario.add` and reports through `Reporter`. It does not print and does not exit.
 - What runs in the page is `lib/page.js`; `cdp_backend.ml` only calls it. `test/driver` tests the steps over a fake page.
+- Whatever a runner does beside its first thing takes a slot (`lib/unit/slots.ml`): dune runs many runners at once.
 - Every wait has a condition and a limit. No sleeps, no fixed ports, no shell command lines.
 - A failure must be enough to fix the mistake without running it again. `test/output` is a golden of every failure's text.
 - Every public module has an `.mli` with an example in it. One concept per file.

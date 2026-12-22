@@ -17,10 +17,6 @@ let add ~tier ?(manual = false) ?app ?(needs_app = true) ?warm case run =
 
 let all () = List.rev !registered
 
-let by_hand name =
-  let budget = match Hunt_unit.Budget.of_name name with Ok b -> Option.value b ~default:0. | Error m -> invalid_arg ("hunt: " ^ m) in
-  { Hunt_unit.library = ""; name; file = ""; line = 0; budget }
-
 let seconds (case : Hunt_unit.case) ~default = if case.budget > 0. then case.budget /. 1000. else default
 
 exception Too_long of float

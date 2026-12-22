@@ -1,7 +1,7 @@
 (** Programs a test starts: each in a session of its own, its output in a file (so no pipe can fill up and
     block it), and everything it started gone when the test is, even if the runner is interrupted. *)
 
-type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option }
+type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option; mutable read : string }
 
 (** Start a command. [env] goes over the inherited environment; stdout and stderr go to [log]. Raises
     [Failure] when it cannot be started. *)

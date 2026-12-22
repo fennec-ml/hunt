@@ -1,1 +1,1 @@
-let () = exit (Hunt_unit.run ~libraries:true ())
+let () = Hunt_unit.main ~libraries:true ()

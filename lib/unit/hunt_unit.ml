@@ -334,3 +334,5 @@ let run ?library ?(libraries = false) ?(promote = false) ?options:o () =
     else if library <> None then 0
     else (Term.out "  no tests in this program: the library they are in was not linked whole (it wants (library_flags (-linkall))), or the build stripped them (a release build does; (pps hunt.ppx -hunt-keep) keeps them)\n"; 1)
   | _ -> if units = Some 1 || rest = Some 1 then 1 else 0
+
+let main ?libraries () = exit (run ?libraries ())

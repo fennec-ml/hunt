@@ -258,7 +258,7 @@ let check name body =
   s.checks <- s.checks + 1;
   let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key { s with last = None; jar = [] } body) in
   match s.section, outcome with
-  | Some section, _ -> Reporter.case section ~tier ~grep:s.file ~case:{ (Scenario.by_hand name) with file = "" } ~ms outcome
+  | Some section, _ -> Reporter.case section ~tier ~grep:s.file ~case:{ (Hunt_unit.by_hand name) with file = "" } ~ms outcome
   | None, Failed m -> failwith (name ^ ": " ^ m)
   | None, _ -> ()
 
@@ -272,7 +272,7 @@ let register ?app (case : Hunt_unit.case) body =
       (* the checks reported themselves; a suite without any is one test *)
       if s.checks = 0 || outcome <> Passed then Reporter.case section ~tier ~case ~ms outcome)
 
-let suite ?app name body = register ?app (Scenario.by_hand name) body
+let suite ?app name body = register ?app (Hunt_unit.by_hand name) body
 
 module Ppx = struct
   let suite case body = register case body

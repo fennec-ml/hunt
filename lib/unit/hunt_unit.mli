@@ -49,6 +49,9 @@ val test_unit : string -> (unit -> unit) -> unit
     [promote] says that dune compares the [.corrected] files afterwards. *)
 val run : ?library:string -> ?libraries:bool -> ?promote:bool -> ?options:Cli.t -> unit -> int
 
+(** {!run}, and exit with its code. *)
+val main : ?libraries:bool -> unit -> 'a
+
 (** How many tests are registered, everyone's. *)
 val count : unit -> int
 
@@ -82,6 +85,8 @@ val beyond : beyond ref
 
 (* ppx-generated code only *)
 type case = { library : string; name : string; file : string; line : int; budget : float }
+
+val by_hand : string -> case
 
 module Ppx : sig
   val test : case -> (unit -> bool) -> unit

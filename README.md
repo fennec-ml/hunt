@@ -93,8 +93,10 @@ moves, for an hour of retries in no time.
 
 ## What to expect from it
 
-**It is fast.** 200 inline tests take half a millisecond. Each test file gets its own instance of your program, so files run
-side by side. A browser step waits inside the page, and the next test's page is opened while the current one runs.
+**It is fast.** Inline tests run by the hundred thousand a second, and a run that takes longer than a tenth of a second is shared
+among processes. Each test file gets its own instance of your program, and as many files run at once as the machine has room
+for, in all runners of a build together. A browser test of six steps takes about 40 ms: tests take turns in warm browser
+contexts, each in a new tab with nothing left of the one before.
 
 **Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
 in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
@@ -102,6 +104,30 @@ in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
 **Nothing leaks.** Programs a test starts end with it, and so does whatever they started.
 
 **Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached.
+
+## Many libraries
+
+dune links and starts a runner for each library with `(inline_tests)`. In a project of dozens of libraries that takes longer
+than all the tests in them, on macOS above all, where the system checks every new program before its first start. One runner
+can do it for all: leave `(inline_tests)` out of the libraries and name them in one place.
+
+```dune
+; test/all/dune, beside a main.ml of one line: let () = Hunt_unit.main ~libraries:true ()
+(test
+ (name main)
+ (link_flags (-linkall))
+ (libraries hunt.unit shop cart accounts))
+```
+
+40 libraries with 200 tests each, all depending on one of them (M5, `bench/scale.sh 40`):
+
+| | a runner each | one runner | one, `(modes byte)` |
+|---|---|---|---|
+| everything, from nothing | 23 s | 11 s | 5 s |
+| after an edit in the library all others use | 22 s | 8 s | 3 s |
+
+Each test still runs in its library's folder; files it reads go into the runner's `(deps)`. A library may keep its
+`(inline_tests)` and is then left to its own runner. One with tests that no runner runs is named at the end of the run.
 
 ## Running
 
