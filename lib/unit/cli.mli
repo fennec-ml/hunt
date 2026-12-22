@@ -11,7 +11,6 @@ type t = {
   retries : int;
   timeout : float option;
   headed : bool;
-  browsers : int;
   screenshots : string option;
 }
 
@@ -32,6 +31,9 @@ val command_line : unit -> string list
 val get : unit -> t
 
 (** The selection every kind of test shares: by name, by source file. *)
+
+(** Somebody asked this very runner for some of its tests. *)
+val filtered_by_hand : t -> bool
 
 val named : t -> string -> bool
 val from_file : t -> string -> bool

@@ -233,9 +233,12 @@ let run ?library ?(roots = []) ?(promote = false) ?options:o () =
   let rest = if o.bail && units = Some 1 then None else !beyond.run ~library o in
   match units, rest with
   | None, None ->
+    let elsewhere = !beyond.libraries () in
+    let some = own <> [] || match library with Some l -> List.mem l elsewhere | None -> elsewhere <> [] in
+    let of_libraries = library <> None || roots <> [] in
+    if some && ((not of_libraries) || Cli.filtered_by_hand o) then (Term.out "  no test matches\n"; 3)
     (* a release build strips a library's tests: nothing to run is right there, and wrong in a program that is nothing but
        tests *)
-    if library <> None || roots <> [] then 0
-    else if own <> [] || !beyond.libraries () <> [] then (Term.out "  no test matches\n"; 3)
+    else if of_libraries then 0
     else (Term.out "  no tests in this program: the library they are in was not linked whole (it wants (library_flags (-linkall))), or the build stripped them (a release build does; (pps hunt.ppx -hunt-keep) keeps them)\n"; 1)
   | _ -> if units = Some 1 || rest = Some 1 then 1 else 0

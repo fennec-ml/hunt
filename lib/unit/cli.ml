@@ -9,13 +9,12 @@ type t = {
   retries : int;
   timeout : float option;
   headed : bool;
-  browsers : int;
   screenshots : string option;
 }
 
 let default =
   { grep = Env.get "HUNT_GREP"; only_file = None; list = false; verbose = Env.on "HUNT_VERBOSE"; bail = false; manual = false; jobs = None;
-    retries = 0; timeout = None; headed = false; browsers = 1; screenshots = Env.get "HUNT_SCREENSHOTS" }
+    retries = 0; timeout = None; headed = false; screenshots = Env.get "HUNT_SCREENSHOTS" }
 
 let usage =
   "options:\n\
@@ -29,7 +28,6 @@ let usage =
   \  --retries N        give a failing browser test N more tries\n\
   \  --timeout S        seconds a browser step may wait (default 5)\n\
   \  --headed           show the browser\n\
-  \  --browsers N       browser processes to share the tests between\n\
   \  --screenshots DIR  a picture of each failing page (HUNT_SCREENSHOTS)\n\
   \  --color, --no-color, --ascii\n"
 
@@ -47,7 +45,6 @@ let parse args =
     | "--headed" :: r -> go { o with headed = true } r
     | "--jobs" :: v :: r -> int "--jobs" v (fun jobs -> go { o with jobs = Some (max 1 jobs) } r)
     | "--retries" :: v :: r -> int "--retries" v (fun retries -> go { o with retries } r)
-    | "--browsers" :: v :: r -> int "--browsers" v (fun n -> go { o with browsers = max 1 n } r)
     | "--timeout" :: v :: r -> (
       match float_of_string_opt v with
       | Some s when s > 0. -> go { o with timeout = Some s } r
@@ -56,7 +53,7 @@ let parse args =
     | "--color" :: r -> caps (fun c -> { c with color = true }); go o r
     | "--no-color" :: r -> caps (fun c -> { c with color = false }); go o r
     | "--ascii" :: r -> caps (fun c -> { c with unicode = false }); go o r
-    | [ (("--grep" | "--only-file" | "--jobs" | "--retries" | "--browsers" | "--timeout" | "--screenshots") as flag) ] ->
+    | [ (("--grep" | "--only-file" | "--jobs" | "--retries" | "--timeout" | "--screenshots") as flag) ] ->
       Error (flag ^ " wants a value")
     | other :: _ -> Error (Printf.sprintf "unknown option %S" other)
   in
@@ -74,6 +71,9 @@ let current =
      | args -> ( match parse args with Ok o -> o | Error m -> prerr_string ("hunt: " ^ m ^ "\n" ^ usage); exit 2))
 
 let get () = Lazy.force current
+
+(* rather than by a setting that reaches every runner of a build *)
+let filtered_by_hand o = o.only_file <> None || o.grep <> default.grep
 
 let named o name = match o.grep with None -> true | Some g -> Text.contains name g
 let from_file o file = match o.only_file with None -> true | Some f -> file <> "" && Text.contains file f

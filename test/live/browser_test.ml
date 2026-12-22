@@ -43,18 +43,24 @@ let%browser "a step that cannot be done says why" = fun page ->
 let nothing_is_left page =
   let left =
     {|(async () => [document.cookie, localStorage.length, sessionStorage.length, window.name, history.length,
-        (await indexedDB.databases()).length, (await caches.keys()).length].join())()|}
+        (await indexedDB.databases()).length, (await caches.keys()).length, (await navigator.serviceWorker.getRegistrations()).length,
+        (await Array.fromAsync((await navigator.storage.getDirectory()).keys())).length,
+        (await navigator.storageBuckets?.keys() ?? []).length].join())()|}
   in
   let leave =
     {|(async () => {
         document.cookie = "a=1"; localStorage.a = 1; sessionStorage.a = 1; window.name = "n"; history.pushState({}, "", "#z");
         await (await caches.open("c")).put("/k", new Response("v"));
+        await (await navigator.storage.getDirectory()).getFileHandle("f", { create: true });
+        const bucket = await navigator.storageBuckets?.open("b");
+        await (await bucket?.caches.open("c"))?.put("/k", new Response("v"));
+        await navigator.serviceWorker.register("/worker.js");
         await new Promise(done => { const q = indexedDB.open("d", 1); q.onsuccess = () => { q.result.close(); done() } });
         addEventListener("pagehide", () => { localStorage.late = 1 });
         return "left" })()|}
   in
   page |> goto "/shop" |> ignore;
-  Hunt.Unit.check_eq "left by the test before" ~expected:",0,0,,2,0,0" ~got:(eval_get left page);
+  Hunt.Unit.check_eq "left by the test before" ~expected:",0,0,,2,0,0,0,0,0" ~got:(eval_get left page);
   Hunt.Unit.check_eq "stored" ~expected:"left" ~got:(eval_get leave page)
 
 let%browser "nothing is left behind" = nothing_is_left

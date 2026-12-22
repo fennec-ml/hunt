@@ -68,6 +68,7 @@ let answer (r : Stub.request) =
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
   | "GET", "/broken" -> html "<p>Hm</p><script>console.error('no price for pears')</script>"
   | "GET", "/moving" -> html "<style>@keyframes a{to{transform:translate(200px)}} div{width:40px;height:40px;background:teal;animation:a 1s infinite}</style><div></div>"
+  | "GET", "/worker.js" -> Stub.reply ~headers:[ ("Content-Type", "text/javascript") ] "// a service worker"
   | "GET", "/json" -> Stub.json (`Assoc [ ("items", `List [ `Assoc [ ("name", `String "pear"); ("n", `Int 2) ] ]); ("ok", `Bool true) ])
   | "GET", "/later" -> if Atomic.fetch_and_add tries 1 < 3 then Stub.reply ~status:503 "" else Stub.reply "done"
   | "GET", "/slow" -> Stub.after 2. (Stub.reply "slow")

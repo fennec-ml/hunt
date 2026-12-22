@@ -13,7 +13,7 @@ let%test "a mistake is named" =
 
 let%test "every option is in the usage" =
   List.for_all (Hunt_unit.contains Cli.usage)
-    [ "--grep"; "--only-file"; "--list"; "--verbose"; "--bail"; "--manual"; "--jobs"; "--retries"; "--timeout"; "--headed"; "--browsers"; "--screenshots" ]
+    [ "--grep"; "--only-file"; "--list"; "--verbose"; "--bail"; "--manual"; "--jobs"; "--retries"; "--timeout"; "--headed"; "--screenshots" ]
 
 let%test "budgets" =
   Budget.of_name "plain" = Ok None
