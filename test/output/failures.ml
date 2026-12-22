@@ -31,6 +31,7 @@ let%system "a program that fails" = fun sb ->
   Hunt.System.wait_until ~timeout:0.2 (fun () -> false)
 
 let%system "a command that fails" = fun sb -> ignore (Hunt.System.succeed sb [ "sh"; "-c"; "echo no such file; exit 2" ])
+let%system "a command that should have" = fun sb -> ignore (Hunt.System.refuse sb ~code:2 [ "sh"; "-c"; "echo fine" ])
 let%http "no app" = fun () -> Hunt.Http.get "/"
 
 let%system "elsewhere" = fun _ -> Hunt.Unit.skip "needs Linux"

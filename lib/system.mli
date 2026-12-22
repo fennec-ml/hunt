@@ -95,7 +95,7 @@ val spawn : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?input:inpu
     ]} *)
 val send : proc -> string -> unit
 
-(** Nothing more will come. *)
+(** Nothing more will come; in a terminal, Control-D. *)
 val close_input : proc -> unit
 
 (** What it printed so far. *)

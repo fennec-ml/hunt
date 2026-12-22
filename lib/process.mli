@@ -1,7 +1,9 @@
 (** Programs a test starts: each in a session of its own, its output in a file (so no pipe can fill up and
     block it), and everything it started gone when the test is, even if the runner is interrupted. *)
 
-type t = { pid : int; argv : string list; log : string; mutable input : Unix.file_descr option; mutable status : Unix.process_status option; mutable read : string }
+type writer = No_writer | To_pipe of Unix.file_descr | To_terminal of Unix.file_descr * bool Atomic.t
+
+type t = { pid : int; argv : string list; log : string; mutable input : writer; mutable status : Unix.process_status option; mutable read : string }
 
 (** What it reads: nothing, this text, or what {!send} gives it, through a pipe or a terminal (then its output goes there too). *)
 type input = Nothing | Text of string | Pipe | Terminal

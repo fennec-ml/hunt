@@ -136,7 +136,17 @@ let json_field (r : response) name = match Expect.find_json name r with Some v -
 let tier = "system"
 
 (* memory where there is some: a scenario writes files only to have them gone a moment later *)
-let base = lazy (match Unix.access "/dev/shm" [ Unix.W_OK; Unix.X_OK ] with () -> "/dev/shm" | exception Unix.Unix_error _ -> Filename.get_temp_dir_name ())
+let base =
+  lazy
+    ((* a container has it, but mounted so that no program in it can be started *)
+     let mounted_noexec () =
+       match Hunt_unit.Build.read "/proc/mounts" with
+       | mounts -> List.exists (fun l -> Hunt_unit.contains l " /dev/shm " && Hunt_unit.contains l "noexec") (String.split_on_char '\n' mounts)
+       | exception Sys_error _ -> false
+     in
+     match Unix.access "/dev/shm" [ Unix.W_OK; Unix.X_OK ] with
+     | () when not (mounted_noexec ()) -> "/dev/shm"
+     | () | (exception Unix.Unix_error _) -> Filename.get_temp_dir_name ())
 
 let evidence sb =
   List.rev sb.processes

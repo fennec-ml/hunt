@@ -34,7 +34,10 @@ let%system "a conversation" = fun sb ->
   let p = spawn sb ~input:Terminal [ "sh"; "-c"; ask ] in
   wait_output p "Name? ";
   send p "Ada\n";
-  wait_output p "Hello, Ada\n"
+  wait_output p "Hello, Ada\n";
+  let p = spawn sb ~input:Terminal [ "cat" ] in
+  close_input p;
+  check "and Control-D" (wait_exit p () = Unix.WEXITED 0)
 
 let%system "how long it takes" = fun sb -> check "quick" (median_ms ~runs:3 (fun () -> succeed sb [ "true" ]) < 2000.)
 
