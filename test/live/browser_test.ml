@@ -180,3 +180,44 @@ let%browser "nor by this one" = nothing_is_left
 let%browser "a page that opens another" = fun page -> nothing_is_left page; ignore (eval_get "String(window.open('/login'))" page)
 let%browser "nor by that" = nothing_is_left
 let%browser "nor in the end" = nothing_is_left
+
+let%browser "what a page shows before the answer" = fun page ->
+  let page = page |> goto "/counter" |> expect_text "#open" "open" in
+  page |> unanswered (fun page -> page |> click "button=Pay" |> said "Paying" |> expect_disabled "button=Pay") |> said "Paid: pay 12"
+  |> unanswered ~only:"order" (fun page -> page |> click "button=Order" |> said "got ping") |> said "got order 1"
+  |> unanswered (fun page -> page |> click "button=Order" |> said "Sending" |> goto "/counter") |> expect_text "#open" "open" |> ignore;
+  Hunt.Unit.check_eq "sent since" ~expected:[] ~got:(read_sent "order" page);
+  page |> click "button=Order" |> said "got order 1" |> ignore;
+  Hunt.Unit.check_eq "sent" ~expected:[ "order 1" ] ~got:(read_sent "order" page)
+
+let%browser "a button that is held" = fun page ->
+  page |> goto "/counter" |> hold "button=Hold to send" (said "Sent") |> expect_js "document.title === 'up'" |> click "button=Hold to send" |> said "Hold on" |> ignore
+
+let%browser "a button that is not ready" = fun page -> page |> goto "/counter" |> repeat (click "button=Menu") ~until:(said "menu") |> ignore
+
+let%browser "a clipboard of its own" = fun page ->
+  let copied text = Hunt.Unit.check_eq "copied" ~expected:text ~got:(read_clipboard page) in
+  page |> goto "/counter" |> click "button=Copy" |> ignore;
+  copied "code 7";
+  page |> press "textarea" "Mod+v" |> expect_value "textarea" "code 7" |> paste "textarea" "!" |> expect_value "textarea" "code 7!" |> paste ".drop" "a file" |> said "pasted a file"
+  |> press "textarea" "Mod+a" |> press "textarea" "Mod+x" |> expect_value "textarea" "" |> ignore;
+  copied "code 7!"
+
+let%browser "in the background, and something stored" = fun page ->
+  page |> before_load "localStorage.setItem('draft', 'half a letter')" |> goto "/counter" |> expect_text "#stored" "half a letter"
+  |> surroundings ~hidden:true |> said "hidden" |> surroundings ~hidden:false |> said "visible"
+  |> surroundings ~offline:true |> expect_text "#open" "closed" |> ignore
+
+let%browser "as wide as the window" = fun page ->
+  page |> goto "/wide" |> expect_fits |> resize 375 700 |> refuses expect_fits; page |> within "h1" expect_fits |> goto "/shop" |> expect_fits |> ignore
+
+let%browser "no internet" = fun page ->
+  page |> refuses (goto "https://example.com/"); page |> goto ~host:"den.test" "/desk" |> expect_visible "heading=Cart" |> ignore
+
+let%browser "what every page starts with" = fun page ->
+  let always = expect_js "window.always" in
+  page |> goto "/workshop" |> always |> another |> goto "/" |> always |> ignore;
+  page |> opened_by (click "text=In a new tab") |> always |> ignore
+
+let%browser "a picture to look at" = fun page ->
+  page |> resize 375 300 |> goto "/shop" |> picture "shop" |> picture ~full:true "shop whole" |> picture ~selector:".cart" "cart" |> ignore

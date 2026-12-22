@@ -100,6 +100,30 @@ let prices = {|<p id="said">wait</p><script>
   fetch("/prices?day=1").then(async (r) => { document.getElementById("said").textContent = r.status + " " + await r.text(); });
   fetch("https://pay.example/v1", { method: "PUT", body: "x", credentials: "include" }).then(async (r) => { document.title = await r.text(); }, () => { document.title = "unreachable"; });</script>|}
 
+let socket = Stub.websocket ~handler:(fun m -> [ "got " ^ m ]) ()
+
+(* what takes its time, and what a page does with a clipboard, a socket, a tab in the background *)
+let counter () = Printf.sprintf {|<h1>Counter</h1>
+<button id="pay">Pay</button> <button id="send">Order</button> <button id="hold">Hold to send</button> <button id="copy">Copy</button> <button id="late">Menu</button>
+<output id="said"></output><p id="open"></p><textarea></textarea><div class="drop" tabindex="0">Drop</div><p id="stored"></p>
+<script>
+  const $ = (s) => document.querySelector(s), say = (s) => { $("#said").textContent = s; };
+  $("#pay").onclick = async () => { $("#pay").disabled = true; say("Paying"); const r = await fetch("/echo", { method: "POST", body: "pay 12" }); $("#pay").disabled = false; say("Paid: " + await r.text()); };
+  const ws = new WebSocket("%s"); let n = 0;
+  ws.onopen = () => { $("#open").textContent = "open"; }; ws.onclose = () => { $("#open").textContent = "closed"; };
+  ws.onmessage = (e) => say(e.data);
+  $("#send").onclick = () => { say("Sending"); ws.send("ping"); ws.send("order " + ++n); };
+  let timer; $("#hold").onmousedown = () => { say("Hold on"); timer = setTimeout(() => say("Sent"), 150); }; $("#hold").onmouseup = () => { clearTimeout(timer); document.title = "up"; };
+  $("#copy").onclick = () => navigator.clipboard.writeText("code 7");
+  $(".drop").onpaste = (e) => { e.preventDefault(); say("pasted " + e.clipboardData.getData("text/plain")); };
+  document.addEventListener("visibilitychange", () => say(document.visibilityState));
+  $("#stored").textContent = localStorage.getItem("draft");
+  setTimeout(() => { $("#late").onclick = () => say("menu"); }, 300);
+</script>|} (Stub.url socket)
+
+let wide = {|<style>body{margin:0}</style><h1>Orders</h1><div style="overflow-x:auto"><p style="width:2000px">scrolls by itself</p></div>
+<table class="orders" style="width:900px"><tr><td>Ada</td><td>12</td></tr></table>|}
+
 let desk = {|<nav aria-label="Main"><a href="/orders">Orders</a> <a>No link</a></nav>
 <section class=drawer><h2>Cart</h2><button class=pay><img alt="Card" src="data:,"> Pay <span aria-hidden=true>&times;</span></button><button hidden>Off</button></section>
 <dialog open aria-labelledby=t style="position:static"><b id=t>Delete it?</b><input type=submit value="Yes"><input type=submit><button aria-label="Close">x</button></dialog>
@@ -128,6 +152,8 @@ let answer (r : Stub.request) =
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
   | "GET", "/workshop" -> html workshop
   | "GET", "/desk" -> html desk
+  | "GET", "/counter" -> html (counter ())
+  | "GET", "/wide" -> html wide
   | "GET", "/fleeing" -> html fleeing
   | "GET", "/idle" -> html idle
   | "GET", "/place" -> html place

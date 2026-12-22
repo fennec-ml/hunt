@@ -6,6 +6,11 @@ let system = lazy (match Unix.open_process_in "uname -s" |> fun ic -> let l = tr
 (* what a failure leaves to look at: in the build folder, where nothing is committed by accident *)
 let leftovers () = match Build.root () with Some root -> Filename.concat root ".hunt-screenshots" | None -> Filename.concat (Filename.get_temp_dir_name ()) "hunt-screenshots"
 
+let save ~dir ~name png =
+  let safe = String.map (function ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.') as c -> c | _ -> '_') name in
+  let path = Filename.concat dir (safe ^ ".png") in
+  match Build.write path png with () -> Ok path | exception Sys_error m -> Error m
+
 let judge ~name ~tolerance ~take ~differ =
   Result.bind (take ()) @@ fun got ->
   let file = Build.in_source_dir (Printf.sprintf "screenshots/%s.%s.png" name (Lazy.force system)) in

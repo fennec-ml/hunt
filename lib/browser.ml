@@ -25,7 +25,7 @@ let of_run (w : Scenario.world) =
   | Some r when r.of_run == w.sw -> r
   | _ ->
     let browser = Eio.Lazy.from_fun ~cancel:`Protect (fun () ->
-        let b = Chrome.launch ~sw:w.sw ~env:w.env ~headed:w.options.headed () in
+        let b = Chrome.launch ~sw:w.sw ~env:w.env ~headed:w.options.headed ~internet:(!App.elsewhere || Hunt_unit.Env.on "HUNT_INTERNET") () in
         Cdp_backend.Context.watch b;
         b)
     in
@@ -80,25 +80,25 @@ let warm (w : Scenario.world) tests =
   try if running.coming = 0 then open_context w running
   with Chrome.No_browser _ | Cdp.Protocol_error _ -> () (* the first test will say it *)
 
-let save_screenshot dir name png =
-  let safe = String.map (function ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_') as c -> c | _ -> '_') name in
-  let path = Filename.concat dir (safe ^ ".png") in
-  match Hunt_unit.Build.write path png with () -> Some path | exception Sys_error _ -> None
+(* what every page starts with *)
+let start : (page -> page) ref = ref Fun.id
+let always steps = let before = !start in start := fun page -> steps (before page)
 
 (* one try, on a page of its own *)
 let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance option) body : Failure.t option =
   with_page w ~window:(Hunt_unit.contains case.name "[window]") @@ fun backend ->
   let clock = Eio.Stdenv.clock w.env in
   let base_url, endpoints = match app with Some a -> (Url.origin a.url ^ a.url.path, a.endpoints) | None -> ("", []) in
-  let page =
-    page ~backend ~now:(fun () -> Eio.Time.now clock) ~base_url ~endpoints
+  let trace = ref [] in
+  let page () =
+    page ~trace ~backend ~now:(fun () -> Eio.Time.now clock) ~base_url ~endpoints ?pictures:w.options.screenshots ~prepare:!start
       ~timeout:(Option.value w.options.timeout ~default:5.) ()
   in
   let failed kind =
-    let screenshot = Option.bind w.options.screenshots (fun dir -> Option.bind (Cdp_backend.screenshot backend) (save_screenshot dir case.name)) in
-    Some { Failure.trace = trace page; kind; screenshot }
+    let screenshot = Option.bind w.options.screenshots (fun dir -> Option.bind (Cdp_backend.screenshot backend) (fun png -> Result.to_option (Picture.save ~dir ~name:case.name png))) in
+    Some { Failure.trace = List.rev !trace; kind; screenshot }
   in
-  match Scenario.limited w case ~default:30. (fun () -> body page) with
+  match Scenario.limited w case ~default:30. (fun () -> body (page ())) with
   | () -> None
   | exception Step_failed -> failed Assertion
   | exception Scenario.Too_long s -> failed (Timed_out s)

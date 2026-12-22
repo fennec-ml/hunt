@@ -26,7 +26,11 @@ let linux = Sys.file_exists "/proc"
    Chrome never takes a picture of it. *)
 let hides_tabs ~headed = not (headed || linux)
 
-let arguments ~headed ~profile =
+let names ~internet =
+  let here = "MAP *.test 127.0.0.1" in
+  "--host-resolver-rules=" ^ if internet then here else here ^ ", MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1, EXCLUDE [::1]"
+
+let arguments ~headed ~internet ~profile =
   (if headed then [] else [ "--headless=new"; "--hide-scrollbars"; "--mute-audio" ])
   (* a container has no user namespaces for the sandbox; the pages are the project's own *)
   @ (if linux then [ "--no-sandbox"; "--disable-dev-shm-usage" ] else [])
@@ -39,14 +43,14 @@ let arguments ~headed ~profile =
       (* a page nobody looks at runs at full speed all the same *)
       "--disable-background-timer-throttling"; "--disable-backgrounding-occluded-windows"; "--disable-renderer-backgrounding";
       "--password-store=basic"; "--use-mock-keychain"; "--force-color-profile=srgb"; "--force-device-scale-factor=1"; "--window-size=1280,800";
-      "--remote-debugging-port=0"; "--user-data-dir=" ^ profile; "about:blank" ]
+      names ~internet; "--remote-debugging-port=0"; "--user-data-dir=" ^ profile; "about:blank" ]
 
 (* the session of the browser itself *)
-let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed () =
+let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed ~internet () =
   let binary = find () in
   let profile = Filename.temp_dir "hunt-chrome-" "" in
   let log = Filename.concat profile "output.log" in
-  let process = Process.start ~log (binary :: arguments ~headed ~profile) in
+  let process = Process.start ~log (binary :: arguments ~headed ~internet ~profile) in
   Eio.Switch.on_release sw (fun () ->
       Process.kill process;
       (* a helper of the browser may still be writing as it dies *)

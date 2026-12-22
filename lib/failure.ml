@@ -202,6 +202,7 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
      let l1, want = match cond with Some (Cond.Url s) -> ("expected to contain", s) | Some (Cond.Url_is s) -> ("expected url", s) | _ -> ("expected", "?") in
      line b "      the URL is not the expected one";
      render_compare b ~l1 ~v1:want ~l2:"actual url" ~v2:actual
+   | Diag.Too_wide what -> List.iter (fun l -> line b ("      " ^ l)) (String.split_on_char '\n' what)
    | Diag.Js_false ->
      let e = match cond with Some (Cond.Js e) -> e | _ -> "(predicate)" in
      line b (Printf.sprintf "      the JS predicate stayed false:  %s" (truncate 100 e))
@@ -271,11 +272,13 @@ let render_hint b ~c (d : Diag.t) =
     say [ "The predicate never became true within the timeout. Check the expression and"; "the application state it depends on." ]
   | Diag.Js_threw _ ->
     say [ "The predicate threw — fix the expression or the page state it assumes (the"; "error message is above)." ]
+  | Diag.Nav_error e when Hunt_unit.contains e "NAME_NOT_RESOLVED" ->
+    say [ "Pages of a test have no internet. Answer the address yourself with intercept, or set"; "HUNT_INTERNET=1. A name that ends in .test or .localhost is this machine." ]
   | Diag.Nav_error _ ->
     say [ "The browser could not load the URL — the server may be down or unreachable,"; "the URL may be wrong, or a network error occurred." ]
   | Diag.Nav_timeout ->
     say [ "The page started loading but never fired 'load' — the server may be slow, or a"; "resource (script/stylesheet/XHR) hung. Check the server and the network." ]
-  | Diag.In_frame _ | Diag.Still_enabled | Diag.Moving | Diag.Out_of_view | Diag.Not_focused _ | Diag.Refused _ | Diag.Nothing_came _ | Diag.Style_mismatch _
+  | Diag.Too_wide _ | Diag.In_frame _ | Diag.Still_enabled | Diag.Moving | Diag.Out_of_view | Diag.Not_focused _ | Diag.Refused _ | Diag.Nothing_came _ | Diag.Style_mismatch _
   | Diag.Logged | Diag.Picture _ | Diag.Backend_error _ | Diag.Unknown _ -> ()
 
 (* the report of a failed test, under its name *)

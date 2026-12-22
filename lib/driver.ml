@@ -13,6 +13,8 @@ module Make (B : Backend.S) = struct
     scope : string;             (* selector prefix from enclosing [within] blocks *)
     who : string;               (* the user this page is in a multi-page test ([another]); "" = the first *)
     timeout : float;            (* per-step wait budget, seconds *)
+    pictures : string option;   (* the folder for [picture] *)
+    prepare : page -> page;     (* what every page starts with *)
     trace : Failure.step list ref; (* executed steps, most-recent first (reversed) *)
   }
 
@@ -50,9 +52,16 @@ module Make (B : Backend.S) = struct
     ignore (record p ~label (fun () -> Result.map (fun x -> made := Some x) (f ())));
     Option.get !made
 
+  (* the steps every page starts with are in the report only if one fails *)
+  let prepared p =
+    let before = !(p.trace) in
+    let p' = p.prepare p in
+    p.trace := before;
+    { p' with who = p.who; scope = p.scope }
+
   let another ?(name = "page 2") p =
     let p' = { p with who = name; scope = "" } in
-    { p' with backend = making p' ~label:"another page" (fun () -> match B.sibling p.backend with
+    prepared { p' with backend = making p' ~label:"another page" (fun () -> match B.sibling p.backend with
         | b -> Ok b
         | exception Cdp.Protocol_error e -> Error (Diag.make (Backend_error e))) }
 
@@ -62,9 +71,9 @@ module Make (B : Backend.S) = struct
   let forward p = move "forward" `Forward p
 
   let opened_by ?(name = "new page") step p =
-    let came = B.opening p.backend in
-    ignore (step p);
     let p' = { p with who = name; scope = "" } in
+    let came = B.opening p.backend ~prepare:(fun backend -> ignore (prepared { p' with backend })) in
+    ignore (step p);
     { p' with backend = making p' ~label:"opens" (fun () -> came ~timeout:p.timeout) }
 
   let downloaded_by step p =
@@ -105,6 +114,11 @@ module Make (B : Backend.S) = struct
     act p sel ~label:(named ("click" ^ with_key)) (Click { right = false; times = 1; holding })
   let double_click sel p = act p sel ~label:(named "double_click") (Click { right = false; times = 2; holding = None })
   let right_click sel p = act p sel ~label:(named "right_click") (Click { right = true; times = 1; holding = None })
+  let hold sel steps p =
+    let p' = act p sel ~label:(named "hold") Hold in
+    Fun.protect ~finally:(fun () -> B.release p.backend) (fun () -> ignore (steps p'));
+    p
+
   let hover sel p = act p sel ~label:(named "hover") Hover
   let check sel p = act p sel ~label:(named "check") (Check true)
   let uncheck sel p = act p sel ~label:(named "uncheck") (Check false)
@@ -123,9 +137,26 @@ module Make (B : Backend.S) = struct
   let upload sel ~filename ?(content_type = "application/octet-stream") data p = upload_files sel [ (filename, content_type, data) ] p
   let drag src dst p = let d = scoped p dst in act p src ~label:(fun s -> Printf.sprintf "drag %s onto %s" s (q d)) (Drag d)
   let type_enter sel v p = p |> fill sel v |> press sel "Enter"
+  let paste sel text p = act p sel ~label:(with_value "paste" text) (Paste text)
 
   (* ---- scoping ---- *)
   let within sel f p = ignore (f { p with scope = scoped p sel }); p
+
+  (* ---- what depends on when ---- *)
+  let unanswered ?only steps p =
+    let p = record p ~label:(match only with Some s -> "unanswered " ^ q s | None -> "unanswered") (fun () -> B.hold_back p.backend only; Ok ()) in
+    Fun.protect ~finally:(fun () -> B.answer_again p.backend) (fun () -> steps p)
+
+  (* tries that came to nothing are not in the report *)
+  let repeat step ~until p =
+    let before = !(p.trace) and deadline = p.now () +. p.timeout in
+    let rec go patience =
+      p.trace := before;
+      match until { (step p) with timeout = Float.min patience p.timeout } with
+      | p' -> { p' with timeout = p.timeout }
+      | exception Step_failed when p.now () < deadline -> go (patience *. 1.5)
+    in
+    go 0.2
 
   (* ---- waits / web-first assertions ---- *)
   let wait_up_to timeout p = { p with timeout }
@@ -145,6 +176,7 @@ module Make (B : Backend.S) = struct
   let expect_focused sel p = on "expect_focused" sel (fun s -> Focused s) p
   let expect_in_view sel p = on "expect_in_view" sel (fun s -> In_view s) p
   let expect_style sel name v p = on "expect_style" sel ~more:(Printf.sprintf " %s: %s" name v) (fun s -> Style (s, name, v)) p
+  let expect_fits p = wait_cond p ~label:(if p.scope = "" then "expect_fits" else "expect_fits " ^ q p.scope) (Fits p.scope)
   let expect_url_is url p = wait_cond p ~label:(Printf.sprintf "expect_url_is %s" (q url)) (Url_is url)
   let expect_value sel v p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_value %s %s" (q s) (q (trunc 40 v))) (Cond.Value (s, v))
   let expect_checked sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_checked %s" (q s)) (Cond.Checked (s, true))
@@ -165,6 +197,8 @@ module Make (B : Backend.S) = struct
   let read_count sel p = B.read_count p.backend ~selector:(scoped p sel)
   let read_value sel p = B.read_value p.backend ~selector:(scoped p sel)
   let read_attr sel name p = B.read_attr p.backend ~selector:(scoped p sel) ~name
+  let read_sent text p = List.filter (fun m -> Hunt_unit.contains m text) (B.sent p.backend)
+  let read_clipboard p = B.clipboard p.backend
   let read_url p = B.current_url p.backend
 
   (* what was logged stays logged: nothing to wait for *)
@@ -176,9 +210,9 @@ module Make (B : Backend.S) = struct
 
   let advance seconds p = record p ~label:(Printf.sprintf "advance %g" seconds) (fun () -> B.advance p.backend seconds)
 
-  let surroundings ?dark ?reduced_motion ?print ?mobile ?offline ?locale ?timezone ?location ?(allow = []) p =
+  let surroundings ?dark ?reduced_motion ?print ?mobile ?offline ?hidden ?locale ?timezone ?location ?(allow = []) p =
     record p ~label:"surroundings" (fun () ->
-        B.surround p.backend { dark; reduced_motion; print; mobile; offline; locale; timezone; location; allow };
+        B.surround p.backend { dark; reduced_motion; print; mobile; offline; hidden; locale; timezone; location; allow };
         Ok ())
 
   let intercept address answer p =
@@ -204,20 +238,30 @@ module Make (B : Backend.S) = struct
     | None, Some s -> record p ~label:(Printf.sprintf "remembered %s" (q name)) (fun () -> B.resume p.backend s ~timeout:p.timeout)
     | None, None -> assert false
 
-  let expect_screenshot ?selector ?hiding ?(tolerance = 0.) name p =
+  let taking p ~label ~selector f =
     let selector = match selector, p.scope with None, "" -> None | None, scope -> Some scope | Some s, _ -> Some (scoped p s) in
-    record p ~label:(Printf.sprintf "expect_screenshot %s" (q name)) (fun () ->
+    record p ~label (fun () ->
         let ready = match selector with None -> Ok () | Some s -> B.wait p.backend (Cond.Visible s) ~timeout:p.timeout in
-        Result.bind ready (fun () ->
-            Picture.judge ~name ~tolerance ~take:(fun () -> B.picture p.backend ~selector ~hiding ~timeout:p.timeout) ~differ:(B.picture_difference p.backend)
-            |> Result.map_error (fun m -> Diag.make ~selector (Diag.Picture m))))
+        Result.bind ready (fun () -> f selector |> Result.map_error (fun m -> Diag.make ~selector (Diag.Picture m))))
+
+  let expect_screenshot ?selector ?(full = false) ?hiding ?(tolerance = 0.) name p =
+    taking p ~label:(Printf.sprintf "expect_screenshot %s" (q name)) ~selector (fun selector ->
+        Picture.judge ~name ~tolerance ~take:(fun () -> B.picture p.backend ~selector ~full ~hiding ~timeout:p.timeout) ~differ:(B.picture_difference p.backend))
+
+  let picture ?selector ?(full = false) name p =
+    match p.pictures with
+    | None -> p
+    | Some dir ->
+      taking p ~label:(Printf.sprintf "picture %s" (q name)) ~selector (fun selector ->
+          Result.bind (B.picture p.backend ~selector ~full ~hiding:None ~timeout:p.timeout) (fun png -> Result.map ignore (Picture.save ~dir ~name png)))
 
   (* ---- escape hatches (best-effort; for assertions on JS use expect_js) ---- *)
+  let before_load js p = record p ~label:(Printf.sprintf "before_load %s" (q (trunc 40 js))) (fun () -> B.before_load p.backend js; Ok ())
   let eval js p = ignore (B.eval p.backend js); p
   let eval_get js p = B.eval p.backend js
 
-  let page ~backend ~now ?(base_url = "") ?(endpoints = []) ~timeout () =
-    { backend; now; base_url; endpoints; scope = ""; who = ""; timeout; trace = ref [] }
+  let page ?(trace = ref []) ~backend ~now ?(base_url = "") ?(endpoints = []) ?pictures ?(prepare = Fun.id) ~timeout () =
+    prepared { backend; now; base_url; endpoints; scope = ""; who = ""; timeout; trace; pictures; prepare }
 
   let backend p = p.backend
   let trace p = List.rev !(p.trace)

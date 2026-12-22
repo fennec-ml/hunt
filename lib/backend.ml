@@ -25,6 +25,7 @@ module Cond = struct
     | Url of string  (** path and query contain *)
     | Url_is of string
     | Actionable of string  (** visible, enabled, at rest, and nothing over it *)
+    | Fits of string  (** nothing sticks out sideways: of the element, or for [""] of the window *)
     | Js of string  (** a synchronous expression is true *)
     | No_errors
 
@@ -32,6 +33,7 @@ module Cond = struct
     | Visible s | Hidden s | Present s | Detached s | Text (s, _) | Text_is (s, _) | Text_not (s, _) | Texts (s, _) | Value (s, _) | Checked (s, _)
     | Enabled (s, _) | Focused s | In_view s | Style (s, _, _) | Attr (s, _, _) | Count (s, _) | Actionable s -> Some s
     | Url _ | Url_is _ | Js _ | No_errors -> None
+    | Fits s -> if s = "" then None else Some s
 end
 
 (** Why it did not come about. Next to the reason, what the page looked like at that moment. *)
@@ -64,6 +66,7 @@ module Diag = struct
     | No_option of string * string list  (** the one asked for, and those there are *)
     | Refused of string  (** the element does not take this *)
     | Url_mismatch of string
+    | Too_wide of string  (** by how much, and what sticks out *)
     | Js_false
     | Js_threw of string
     | Nav_error of string
@@ -95,6 +98,7 @@ module Action = struct
 
   type t =
     | Click of { right : bool; times : int; holding : string option }
+    | Hold  (** the mouse goes down on it, until [release] *)
     | Hover
     | Fill of string
     | Type of string  (** key by key *)
@@ -104,11 +108,12 @@ module Action = struct
     | Blur
     | Scroll
     | Upload of file list
+    | Paste of string
     | Drag of string  (** onto this one *)
 
   (** What it waits for. A file field is often hidden, and a key goes to whatever is there. *)
   let needs selector : t -> Cond.t = function
-    | Click _ | Hover | Fill _ | Type _ | Check _ | Drag _ -> Actionable selector
+    | Click _ | Hold | Hover | Paste _ | Fill _ | Type _ | Check _ | Drag _ -> Actionable selector
     | Press _ | Focus | Blur | Scroll | Upload _ -> Present selector
 end
 
@@ -120,6 +125,7 @@ module Surroundings = struct
     print : bool option;
     mobile : bool option;
     offline : bool option;
+    hidden : bool option;
     locale : string option;
     timezone : string option;
     location : (float * float) option;
@@ -137,6 +143,9 @@ module type S = sig
 
   (** Waits for what the action {!Action.needs}, too. *)
   val act : t -> selector:string -> Action.t -> timeout:float -> unit outcome
+
+  (** The mouse, that a [Hold] left down, comes up. *)
+  val release : t -> unit
 
   (** What happened since the last call that the test did not do itself. *)
   val notes : t -> string list
@@ -161,8 +170,9 @@ module type S = sig
   (** One with this text has appeared, or does. *)
   val dialog : t -> string -> timeout:float -> unit outcome
 
-  (** Called before the step; the result waits for the first page, or file, that came of it. *)
-  val opening : t -> timeout:float -> t outcome
+  (** Called before the step; the result waits for the first page, or file, that came of it. [prepare] sees the page before it
+      loads, where that is possible. *)
+  val opening : t -> prepare:(t -> unit) -> timeout:float -> t outcome
 
   val downloading : t -> timeout:float -> Action.file outcome
 
@@ -182,6 +192,18 @@ module type S = sig
   (** Requests to these addresses do not leave the browser. *)
   val intercept : t -> string -> (Stub.request -> Stub.reply) -> unit
 
+  (** From now on what the page asks (all, or what contains this) waits; [answer_again] sends it off, in its order. *)
+  val hold_back : t -> string option -> unit
+
+  val answer_again : t -> unit
+
+  (** Runs in every document opened from now on, before its own scripts. *)
+  val before_load : t -> string -> unit
+
+  (** What it sent over its sockets, and what it copied last. *)
+  val sent : t -> string list
+
+  val clipboard : t -> string
   val cookie : t -> string -> string option
   val set_cookie : t -> url:string -> string -> string -> unit
 
@@ -197,7 +219,7 @@ module type S = sig
   val screenshot : t -> string option
 
   (** The page or an element, once it stands still. *)
-  val picture : t -> selector:string option -> hiding:string option -> timeout:float -> (string, string) result
+  val picture : t -> selector:string option -> full:bool -> hiding:string option -> timeout:float -> (string, string) result
 
   (** The share of pixels that differ, and a picture of where. *)
   val picture_difference : t -> string -> string -> (float * string, string) result

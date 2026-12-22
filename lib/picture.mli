@@ -5,3 +5,6 @@
 val judge :
   name:string -> tolerance:float -> take:(unit -> (string, string) result) -> differ:(string -> string -> (float * string, string) result) ->
   (unit, string) result
+
+(** Write it to the folder; where it is, or why not. *)
+val save : dir:string -> name:string -> string -> (string, string) result

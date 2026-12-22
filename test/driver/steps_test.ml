@@ -49,6 +49,22 @@ let%test "a drag needs both ends" =
   ignore (page both |> D.drag "a" "b");
   both.dragged = [ ("a", "b") ] && fails (page one) (D.drag "a" "b") && one.dragged = []
 
+let%test "what is held comes up again, and what waited goes, even if a step fails" =
+  let w = world (fun w -> w.visible <- [ ".a" ]) in
+  fails (page w) (D.hold ".a" (D.click ".b")) && w.pressed = [ ("", "mouse up"); (".a", "mouse down") ]
+  && fails (page w) (D.unanswered (D.click ".b")) && w.said = [ "sent off" ]
+
+let%test "again, until it works" =
+  let w = world (fun w -> w.visible <- [ ".a" ]; w.on_action <- (fun w -> if List.length w.clicked = 3 then w.visible <- [ ".a"; ".menu" ])) in
+  let steps = trace w (fun p -> p |> D.repeat (D.click ".a") ~until:(D.expect_visible ".menu") |> D.click ".a") in
+  List.length w.clicked = 4 && List.length steps = 3
+
+let%test "what every page starts with is not in the report" =
+  let w = world (fun w -> w.visible <- [ ".a" ]) in
+  let p = D.page ~backend:w ~now:(fun () -> 0.) ~prepare:(fun p -> p |> D.click ".a" |> D.wait_up_to 9.) ~timeout:1. () in
+  ignore (D.click ".a" p);
+  List.length w.clicked = 2 && List.length (D.trace p) = 1 && w.patience = [ 9.; 1. ]
+
 let%test "reading" =
   let w = world (fun w -> w.counts <- [ (".row", 2) ]; w.texts <- [ ("h1", "Hi") ]) in
   D.read_count ".row" (page w) = 2 && D.read_text "h1" (page w) = "Hi"

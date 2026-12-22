@@ -84,7 +84,7 @@ let%test_unit "each reason says its part" =
   let on = Some (Cond.Text (".x", "wanted")) in
   List.iter
     (fun (reason, cond, part) -> Hunt.Unit.check (Printf.sprintf "%S in the report" part) (contains (render ?cond (diag reason)) part))
-    [ (Diag.No_match "", None, "no element matches"); (Hidden_display "none", None, "display:none"); (Hidden_visibility "hidden", None, "visibility:hidden");
+    [ (Diag.No_match "", None, "no element matches"); (Too_wide "the window is 375 px wide", None, "375 px"); (Hidden_display "none", None, "display:none"); (Hidden_visibility "hidden", None, "visibility:hidden");
       (Hidden_opacity, None, "opacity:0"); (Zero_size, None, "zero-size"); (Disabled, None, "disabled"); (Covered "<div#banner>", None, "<div#banner>");
       (Not_hit_testable, None, "hit-testable"); (Still_visible, None, "still visible"); (Still_present 4, None, "still match");
       (Wrong_count 5, Some (Cond.Count (".x", 2)), "found 5"); (Text_mismatch "got this", on, "got this");

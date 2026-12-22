@@ -62,7 +62,7 @@ let holds w (c : Cond.t) =
   | Text_is (s, t) -> List.assoc_opt s w.texts = Some t
   | Text_not (s, t) -> ( match List.assoc_opt s w.texts with Some x -> not (contains x t) | None -> false )
   | Url_is u -> w.url = u
-  | Js _ | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ -> false (* the fake cannot evaluate JS; such conditions are real-browser only *)
+  | Js _ | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ | Fits _ -> false (* the fake cannot evaluate JS; such conditions are real-browser only *)
 
 (* Pick the precise [Diag.reason] for an unmet condition, mirroring what the real in-page
    harness computes — so the DSL→reason mapping and the formatter are proven on the fake,
@@ -91,7 +91,7 @@ let diag w (c : Cond.t) : Diag.t =
     | Url _ | Url_is _ -> Diag.Url_mismatch w.url
     | Js _ -> Diag.Js_false
     | No_errors -> Diag.Logged
-    | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ -> Unknown "not on a fake page"
+    | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ | Fits _ -> Unknown "not on a fake page"
   in
   Diag.make ~selector:sel ~matched ~outer_html ~probe ~url:w.url ~ready:"complete" ~logs:w.logs reason
 
@@ -110,7 +110,8 @@ let act w ~selector (action : Action.t) ~timeout =
   | Press key -> w.pressed <- (selector, key) :: w.pressed; done_ ()
   | Upload files -> List.iter (fun (f : Action.file) -> w.uploaded <- (selector, f.filename, f.content_type, f.data) :: w.uploaded) files; done_ ()
   | Drag target -> Result.bind (wait w (Visible target) ~timeout) (fun () -> w.dragged <- (selector, target) :: w.dragged; done_ ())
-  | Hover | Type _ | Check _ | Focus | Blur | Scroll -> done_ ()
+  | Hold -> w.pressed <- (selector, "mouse down") :: w.pressed; done_ ()
+  | Hover | Paste _ | Type _ | Check _ | Focus | Blur | Scroll -> done_ ()
 
 let notes w = let n = w.said in w.said <- []; n
 let move _ _ ~timeout:_ = Ok ()
@@ -127,17 +128,23 @@ let sibling (w : t) = { (world ()) with url = w.url }
 let resize w ~width ~height = w.size <- (width, height)
 let at_time _ time = if time = "never" then Error (Diag.make (Unknown "not a time")) else Ok ()
 let nothing _ ~timeout:_ = Error (Diag.make (Nothing_came "a fake page does nothing on its own"))
-let opening = nothing
+let opening w ~prepare:_ = nothing w
 let downloading = nothing
 let dialog w _ = nothing w
 let answer_dialogs _ ~yes:_ ~text:_ = ()
 let surround _ _ = ()
 let advance _ _ = Ok ()
 let intercept _ _ _ = ()
+let hold_back w _ = w.said <- "held back" :: w.said
+let answer_again w = w.said <- "sent off" :: w.said
+let release w = w.pressed <- ("", "mouse up") :: w.pressed
+let before_load _ _ = ()
+let sent _ = []
+let clipboard _ = ""
 let cookie _ _ = None
 let set_cookie _ ~url:_ _ _ = ()
 type session = string
 let session w = w.url
 let resume w url ~timeout:_ = w.url <- url; Ok ()
-let picture _ ~selector:_ ~hiding:_ ~timeout:_ = Error "a fake page has no picture"
+let picture _ ~selector:_ ~full:_ ~hiding:_ ~timeout:_ = Error "a fake page has no picture"
 let picture_difference _ _ _ = Ok (0., "")

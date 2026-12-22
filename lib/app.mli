@@ -51,6 +51,9 @@ val encode_endpoints : (string * string) list -> string
 
 type instance = { url : Url.t; endpoints : (string * string) list; process : Process.t option }
 
+(** Whether some app is not on this machine. *)
+val elsewhere : bool ref
+
 val decode_endpoints : string -> (string * string) list
 val from_environment : unit -> t option
 val endpoint : (string * string) list -> string -> (string, string) result

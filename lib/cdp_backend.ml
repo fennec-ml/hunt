@@ -72,6 +72,9 @@ type t = {
   mutable size : int * int;
   mutable media : (string * string) list;
   mutable intercepts : Intercept.t;
+  mutable going : bool;  (* the test itself opens a page *)
+  mutable held : J.t option;  (* where the mouse is down *)
+  mutable back : (string option * J.t list) option;  (* what is to wait, and the requests that do, newest first *)
   open_another : unit -> t;
 }
 
@@ -137,7 +140,7 @@ let spec (c : Cond.t) : J.t =
   | Style (s, n, v) -> is "style" s [ ("arg", str n); ("arg2", str v) ] | Url_is u -> is "url_is" u [] | Value (s, v) -> is "value" s [ ("arg", str v) ]
   | Checked (s, b) -> is "checked" s [ ("arg", `Bool b) ] | Attr (s, n, v) -> is "attr" s [ ("arg", str n); ("arg2", str v) ]
   | Count (s, n) -> is "count" s [ ("arg", `Int n) ] | Url u -> is "url" u [] | Actionable s -> is "actionable" s []
-  | Js e -> is "js" e [] | No_errors -> is "quiet" "" []
+  | Fits s -> is "fits" s [] | Js e -> is "js" e [] | No_errors -> is "quiet" "" []
 
 let reason name (arg : J.t) : Diag.reason =
   let s = Option.value (text_of arg) ~default:"" in
@@ -150,7 +153,7 @@ let reason name (arg : J.t) : Diag.reason =
   | "zero_size" -> Zero_size | "disabled" -> Disabled | "covered" -> Covered s | "not_hit_testable" -> Not_hit_testable
   | "still_visible" -> Still_visible | "still_present" -> Still_present n | "wrong_count" -> Wrong_count n | "text_mismatch" -> Text_mismatch s
   | "value_mismatch" -> Value_mismatch (text_of arg) | "checked_mismatch" -> Checked_mismatch (s = "true") | "attr_absent" -> Attr_absent
-  | "attr_mismatch" -> Attr_mismatch s | "url_mismatch" -> Url_mismatch s | "js_false" -> Js_false | "js_threw" -> Js_threw s | "logged" -> Logged
+  | "attr_mismatch" -> Attr_mismatch s | "url_mismatch" -> Url_mismatch s | "too_wide" -> Too_wide s | "js_false" -> Js_false | "js_threw" -> Js_threw s | "logged" -> Logged
   | other -> Unknown other
 
 let diag selector j =
@@ -197,6 +200,18 @@ let rec click t ~selector ~right ~times ~holding ~deadline =
     Ok ()
   end
 
+(* the button goes down like that of a click, and stays there *)
+let rec hold t ~selector ~deadline =
+  Result.bind (aim t selector ~timeout:(deadline -. Eio.Time.now t.clock)) @@ fun r ->
+  let at = Cdp.field "at" r and button = [ ("button", str "left"); ("clickCount", `Int 1) ] in
+  Eio.Fiber.all [ mouse t "mouseMoved" at []; mouse t "mousePressed" at button ];
+  t.held <- Some at;
+  if act t (js "landed" []) = `Bool false && Eio.Time.now t.clock < deadline then (release t; hold t ~selector ~deadline) else Ok ()
+
+and release t =
+  let up at = try mouse t "mouseReleased" at [ ("button", str "left"); ("clickCount", `Int 1) ] () with Cdp.Protocol_error _ -> () in
+  Option.iter (fun at -> t.held <- None; up at) t.held
+
 let stroke t (k : Keys.t) =
   let send kind more () =
     ignore
@@ -230,6 +245,8 @@ let act t ~selector (action : Action.t) ~timeout =
       | Some k -> ( match Keys.modifier k with Some bit -> bit | None -> failwith (Printf.sprintf "~holding is Shift, Control, Alt, Meta or Mod, not %S" k))
     in
     click t ~selector ~right ~times ~holding ~deadline
+  | Hold -> hold t ~selector ~deadline
+  | Paste text -> let* () = ready () in let* () = on_page "focus" [] in on_page "paste" [ str text ]
   | Hover ->
     let* r = until t (Some selector) ~timeout (fun ms -> Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec (Actionable selector))) ms) in
     mouse t "mouseMoved" (Cdp.field "at" r) [] ();
@@ -277,7 +294,10 @@ let act t ~selector (action : Action.t) ~timeout =
 
 (* ── navigating: over when the load event of this very navigation fires, known by its loader id ── *)
 
+let going t f = t.going <- true; Fun.protect ~finally:(fun () -> t.going <- false) f
+
 let navigate t ~url ~timeout =
+  going t @@ fun () ->
   (* the browser remembers a name and password given in an address *)
   if String.contains url '@' then t.home.spoilt <- true;
   match Cdp.call ~timeout t.page "Page.navigate" [ ("url", str url) ] with
@@ -298,6 +318,7 @@ let navigate t ~url ~timeout =
 
 (* Reloading, and the history: over with the load event, or at once if the document stays or comes back as it was. *)
 let move t how ~timeout =
+  going t @@ fun () ->
   let over, resolve = Eio.Promise.create () in
   let go name args =
     t.moved <- Some resolve;
@@ -370,6 +391,10 @@ let resize t ~width ~height =
     (Cdp.call t.page "Emulation.setDeviceMetricsOverride"
        [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool mobile) ])
 
+let on_new_document t source = Cdp.field "identifier" (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ])
+
+let before_load t source = ignore (on_new_document t source)
+
 let surround t (s : Backend.Surroundings.t) =
   let emulate name args = ignore (Cdp.call t.page ("Emulation." ^ name) args) in
   let set key value = t.media <- (match value with Some v -> (key, v) :: List.remove_assoc key t.media | None -> t.media) in
@@ -394,8 +419,15 @@ let surround t (s : Backend.Surroundings.t) =
       ignore (Cdp.call t.page "Network.enable" []);
       ignore
         (Cdp.call t.page "Network.emulateNetworkConditions"
-           [ ("offline", `Bool offline); ("latency", `Int 0); ("downloadThroughput", `Int (-1)); ("uploadThroughput", `Int (-1)) ]))
+           [ ("offline", `Bool offline); ("latency", `Int 0); ("downloadThroughput", `Int (-1)); ("uploadThroughput", `Int (-1)) ]);
+      ignore (ask t (js "connected" [ `Bool (not offline) ])))
     s.offline;
+  Option.iter
+    (fun hidden ->
+      let say = js "hide" [ `Bool hidden ] in
+      ignore (on_new_document t say);
+      ignore (ask t say))
+    s.hidden;
   Option.iter
     (fun locale ->
       emulate "setLocaleOverride" [ ("locale", str locale) ];
@@ -411,8 +443,6 @@ let surround t (s : Backend.Surroundings.t) =
       (Cdp.call t.home.browser "Browser.grantPermissions" [ ("permissions", `List (List.map str allow)); ("browserContextId", t.home.id) ])
   end
 
-let on_new_document t source = Cdp.field "identifier" (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ])
-
 let at_time t time =
   match ask t (Printf.sprintf "new Date(%s).getTime()" (J.to_string (str time))) with
   | (`Int _ | `Float _ | `Intlit _) as ms -> ignore (on_new_document t (js "clock" [ ms ])); Ok ()
@@ -423,12 +453,18 @@ let advance t seconds =
   | _ -> Ok ()
   | exception Cdp.Protocol_error m -> failed (Unknown m)
 
+(* ── requests, on their way ── *)
+
+let watch_requests t =
+  let all = [ ("patterns", `List [ `Assoc [ ("urlPattern", str "*") ] ]) ] in
+  if t.back = None && t.intercepts = Intercept.none then ignore (Cdp.call t.page "Fetch.disable" [])
+  else ignore (Cdp.call t.page "Fetch.enable" (if t.back = None then Intercept.patterns t.intercepts else all))
+
 let intercept t address answer =
   t.intercepts <- Intercept.add address answer t.intercepts;
-  ignore (Cdp.call t.page "Fetch.enable" (Intercept.patterns t.intercepts))
+  watch_requests t
 
-let intercepted t event =
-  Cdp.meanwhile t.page @@ fun () ->
+let decide t event =
   let name, args =
     try Intercept.decide t.intercepts ~sleep:(Eio.Time.sleep t.clock) event
     with e when (match e with Eio.Cancel.Cancelled _ -> false | _ -> true) ->
@@ -436,6 +472,35 @@ let intercepted t event =
       ("Fetch.failRequest", [ ("requestId", Cdp.field "requestId" event); ("errorReason", str "Failed") ])
   in
   ignore (Cdp.call t.page name args)
+
+(* without a word on which, what asks for data waits, and not what the page is made of *)
+let waits t only event =
+  let r = Cdp.field "request" event in
+  match only with
+  | Some what -> List.exists (fun part -> Hunt_unit.contains (Cdp.string (Cdp.field part r)) what) [ "url"; "postData" ]
+  | None -> ( match Cdp.string (Cdp.field "resourceType" event) with "Document" -> not t.going | "XHR" | "Fetch" | "EventSource" -> true | _ -> false)
+
+let intercepted t event =
+  match t.back with
+  | Some (only, waiting) when waits t only event -> t.back <- Some (only, event :: waiting)
+  | _ -> Cdp.meanwhile t.page (fun () -> decide t event)
+
+let hold_back t only =
+  t.back <- Some (only, []);
+  watch_requests t;
+  ignore (ask t (js "holdBack" [ (match only with Some s -> str s | None -> `Null) ]))
+
+let answer_again t =
+  let waiting = match t.back with Some (_, l) -> List.rev l | None -> [] in
+  t.back <- None;
+  try
+    List.iter (fun event -> try decide t event with Cdp.Protocol_error _ -> () (* the page gave it up meanwhile *)) waiting;
+    ignore (ask t (js "sendOff" []));
+    watch_requests t
+  with Cdp.Protocol_error _ -> ()
+
+let sent t = match ask t (js "sent" []) with `List l -> List.filter_map text_of l | _ -> []
+let clipboard t = Option.value (text_of (ask t (js "copied" []))) ~default:""
 
 (* ── who this is ── *)
 
@@ -473,9 +538,9 @@ let capture t clip =
 (* the page is about to go, or is already broken: a picture is a bonus *)
 let screenshot t = try Some (capture t `Null) with Cdp.Protocol_error _ -> None
 
-let picture t ~selector ~hiding ~timeout =
+let picture t ~selector ~full ~hiding ~timeout =
   let deadline = Eio.Time.now t.clock +. timeout in
-  let take () = capture t (ask t (js "still" (List.map (function Some s -> str s | None -> `Null) [ selector; hiding ]))) in
+  let take () = capture t (ask t (js "still" (`Bool full :: List.map (function Some s -> str s | None -> `Null) [ selector; hiding ]))) in
   let rec settle before =
     let now = take () in
     if String.equal before now then Ok now
@@ -499,7 +564,7 @@ let picture_difference t before after =
 
 (* not what this machine happens to be set to *)
 let usual : Backend.Surroundings.t =
-  { dark = Some false; reduced_motion = Some false; print = None; mobile = None; offline = None; locale = None; timezone = None; location = None; allow = [] }
+  { dark = Some false; reduced_motion = Some false; print = None; mobile = None; offline = None; hidden = None; locale = None; timezone = None; location = None; allow = [] }
 
 let rec create ~headed (home : Context.t) =
   let target =
@@ -513,7 +578,7 @@ and adopt ~headed (home : Context.t) (page : Cdp.t) target =
   let t =
     { page; clock = page.connection.clock; target; context = None; arrived = Eio.Condition.create (); loaded = Hashtbl.create 8;
       waiting = Hashtbl.create 8; home; siblings = []; moved = None; downloading = None; yes = false; typing = "";
-      dialogs = []; notes = []; size = (1280, 800); media = []; intercepts = Intercept.none;
+      dialogs = []; notes = []; size = (1280, 800); media = []; intercepts = Intercept.none; going = false; held = None; back = None;
       open_another = (fun () -> create ~headed (Context.create home.browser)) }
   in
   let main p = Cdp.field "frameId" p = `String target in
@@ -553,7 +618,7 @@ and adopt ~headed (home : Context.t) (page : Cdp.t) target =
       (fun () -> resize t ~width:1280 ~height:800); (fun () -> surround t usual) ];
   t
 
-let opening t =
+let opening t ~prepare =
   while Eio.Stream.take_nonblocking t.home.opened <> None do () done;
   fun ~timeout ->
     within t timeout
@@ -564,9 +629,11 @@ let opening t =
           let page = adopt ~headed:true t.home (Cdp.attach t.home.browser target) target in
           (* its document may be older than that; a second time does nothing *)
           ignore (ask page (page_script ^ "true"));
+          prepare page;
           page
         | `Address url ->
           let page = create ~headed:false t.home in
+          prepare page;
           ignore (navigate page ~url ~timeout);
           page)
       (fun () -> "no page was opened")

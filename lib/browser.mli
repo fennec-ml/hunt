@@ -27,6 +27,16 @@
 include Steps.PAGE
 include module type of Hunt_unit.Text
 
+(** What every page starts with, those of {!another} and {!opened_by} too:
+    {[
+      (* test/app.ml *)
+      let () = Hunt.Browser.(always (fun page -> page |> intercept "https://tiles.example/*" (fun _ -> tile) |> wait_up_to 10.))
+    ]}
+    Pages have no internet: what is not on this machine does not answer, so no test depends on it, and none leaves a trace
+    there. Answer what the pages need with {!intercept}, or set [HUNT_INTERNET=1]. An app that is elsewhere ({!App.at},
+    [HUNT_URL]) has it. A name that ends in [.test] is this machine: [goto ~host:"shop.test" "/"]. *)
+val always : (page -> page) -> unit
+
 (** Register a test without the ppx, against an app of its own if given. *)
 val test : ?app:App.t -> string -> (page -> unit) -> unit
 

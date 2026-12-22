@@ -47,6 +47,10 @@ module type PAGE = sig
 
   val click : ?holding:string -> string -> page -> page
 
+  (** [hold sel steps]: the mouse goes down on the element, stays there during these steps, and comes up:
+      [page |> hold "button=Hold to send" (expect_visible ".sent")]. *)
+  val hold : string -> (page -> 'a) -> page -> page
+
   val double_click : string -> page -> page
   val right_click : string -> page -> page
   val hover : string -> page -> page
@@ -93,6 +97,24 @@ module type PAGE = sig
 
   (** [type_enter selector value]: {!fill} then {!press} ["Enter"]. *)
   val type_enter : string -> string -> page -> page
+
+  (** Put this into the field as if from the clipboard: a page may take it in its own way, or not at all. *)
+  val paste : string -> string -> page -> page
+
+  (** {2 What depends on when} *)
+
+  (** What the page asks the server during these steps gets there only after them, in its order: to see what it shows meanwhile.
+      {[
+        page |> unanswered (fun page -> page |> click "button=Pay" |> expect_disabled "button=Pay" |> expect_text ".state" "Paying")
+        |> expect_text ".state" "Paid"
+      ]}
+      That is every page, [fetch] and message over a WebSocket; with [only], just requests whose address or body, and messages
+      whose text, contain this. *)
+  val unanswered : ?only:string -> (page -> page) -> page -> page
+
+  (** [repeat (click "button=Menu") ~until:(expect_visible ".menu")] does it again as long as it comes to nothing: for a page
+      whose buttons are there before the script that serves them. *)
+  val repeat : (page -> page) -> until:(page -> page) -> page -> page
 
   (** {2 What a step brings about besides} *)
 
@@ -168,6 +190,10 @@ module type PAGE = sig
   (** Some of it is inside the window. *)
   val expect_in_view : string -> page -> page
 
+  (** Nothing is wider than the window, so nobody has to scroll sideways: [page |> resize 375 812 |> expect_fits]. Inside {!within}
+      it is about that element. A failure names what sticks out. *)
+  val expect_fits : page -> page
+
   (** As the browser computes it: [expect_style ".total" "color" "rgb(255, 0, 0)"]. For a class, name it in a selector. *)
   val expect_style : string -> string -> string -> page -> page
 
@@ -209,6 +235,13 @@ module type PAGE = sig
 
   val read_url : page -> string
 
+  (** The messages it sent over its WebSockets that contain this, oldest first: one click, one order.
+      [List.length (read_sent "orders.create" page) = 1] *)
+  val read_sent : string -> page -> string list
+
+  (** What the page, or a key like ["Mod+c"], copied last. Each page has a clipboard of its own; yours stays as it is. *)
+  val read_clipboard : page -> string
+
   (** So far the page logged no error or warning, threw nothing, and every script, style sheet and picture loaded. *)
   val expect_no_errors : page -> page
 
@@ -218,8 +251,13 @@ module type PAGE = sig
       to the test; systems draw text differently, so each has its own. The picture is taken once the page stands still,
       with animations and the text cursor off. [HUNT_UPDATE=1] accepts what it sees; a failure says where the new picture
       and the difference are. [tolerance] is the share of pixels that may differ (default 0; differences too slight to see
-      never count). What changes on its own is left out with [hiding]. *)
-  val expect_screenshot : ?selector:string -> ?hiding:string -> ?tolerance:float -> string -> page -> page
+      never count). What changes on its own is left out with [hiding]. [full] is the whole page,
+      not the window. *)
+  val expect_screenshot : ?selector:string -> ?full:bool -> ?hiding:string -> ?tolerance:float -> string -> page -> page
+
+  (** A picture for you to look at, compared with nothing: [picture "cart-phone"] writes [cart-phone.png] into the folder of
+      [--screenshots] or [HUNT_SCREENSHOTS]. Without one it does nothing and costs nothing. *)
+  val picture : ?selector:string -> ?full:bool -> string -> page -> page
 
   (** {2 The world around the page} *)
 
@@ -237,9 +275,9 @@ module type PAGE = sig
   (** What differs from one visitor to the next, for this page from here on:
       [page |> surroundings ~dark:true ~locale:"de-DE" ~timezone:"Europe/Berlin" |> goto "/"]. [mobile] is a touch screen
       and a phone's layout, in the size of {!resize}. [location] is latitude and longitude. [allow] names what the browser
-      would ask about: ["notifications"], ["clipboardReadWrite"], ["videoCapture"]. *)
+      would ask about: ["notifications"], ["videoCapture"]. [hidden] puts another tab in front of it, as far as the page can tell. *)
   val surroundings :
-    ?dark:bool -> ?reduced_motion:bool -> ?print:bool -> ?mobile:bool -> ?offline:bool -> ?locale:string -> ?timezone:string ->
+    ?dark:bool -> ?reduced_motion:bool -> ?print:bool -> ?mobile:bool -> ?offline:bool -> ?hidden:bool -> ?locale:string -> ?timezone:string ->
     ?location:float * float -> ?allow:string list -> page -> page
 
   (** Answer the page's requests to an address yourself, from here on; they never leave the browser. [*] stands for anything, a
@@ -270,6 +308,10 @@ module type PAGE = sig
   (** {2 Escape hatches}
 
       Any JavaScript, promises awaited. To assert something, use {!expect_js}. *)
+
+  (** Run this in every document opened from here on, before its own scripts: something stored, or a browser without a feature.
+      [page |> before_load "delete window.PublicKeyCredential" |> goto "/login"] *)
+  val before_load : string -> page -> page
 
   (** run JS for its side effect, keep piping *)
   val eval : string -> page -> page

@@ -111,12 +111,21 @@ write by hand is there:
 | `intercept "https://js.stripe.com/*" answer` | Answer a request yourself, or refuse it. A path alone is the app's. |
 | `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. |
 | `surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …` | Another visitor. |
+| `unanswered (click "button=Pay" …)` | Hold back requests and socket messages, to see what a page shows until the answer comes. |
+| `hold "button=Hold to send" (…)` | The mouse stays down during these steps. |
+| `repeat (click …) ~until:(…)` | Again, until it works: a button that is there before its script. |
+| `expect_fits` | Nothing sticks out sideways; a failure names what does. |
+| `paste`, `read_clipboard`, `read_sent` | A clipboard for each page, and what went over its WebSockets. |
+| `Browser.always (…)` | What every page of every test starts with. |
+| `picture "cart-phone"` | A picture to look at, only with `--screenshots`. |
 | `accept_dialogs`, `expect_dialog` | `confirm` and `prompt`. No dialog ever holds a test up. |
 | `opened_by (click "text=Receipt")`, `downloaded_by (click "text=Export")` | The new tab, the file. |
 | `expect_screenshot "home"` | A picture kept beside the test. |
 | `expect_no_errors` | Nothing was logged, thrown, or missing: scripts, styles, pictures. |
 
 Every test starts from the same place, whatever the machine is set to: light colours, pages asked for in English, a window of 1280 by 800.
+A page has no internet, so no test depends on it: answer such addresses with `intercept`. `shop.test` and any other name in `.test`
+is this machine.
 
 ## What to expect from it
 
@@ -171,8 +180,9 @@ each failure prints the command that repeats it.
 | `HUNT_UPDATE=1` | Accept goldens in files, and screenshots. |
 | `HUNT_SEED=7`, `HUNT_COUNT=10000` | Other values, and more of them, for properties. |
 | `HUNT_REPORT=dir` | A JUnit file and a JSON-lines file for each runner. |
-| `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on. |
+| `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on, and those a test takes with `picture`. |
 | `HUNT_URL=https://…` | Test this address and start nothing. |
+| `HUNT_INTERNET=1` | Browser tests may reach the internet. |
 | `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
 | `HUNT_BUDGET_MS=100` | Another time budget for inline tests. |
 | `CHROME=/path` | The browser to use. |
