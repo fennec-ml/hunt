@@ -70,6 +70,8 @@ let answer (r : Stub.request) =
   | "GET", "/moving" -> html "<style>@keyframes a{to{transform:translate(200px)}} div{width:40px;height:40px;background:teal;animation:a 1s infinite}</style><div></div>"
   | "GET", "/worker.js" -> Stub.reply ~headers:[ ("Content-Type", "text/javascript") ] "// a service worker"
   | "GET", "/json" -> Stub.json (`Assoc [ ("items", `List [ `Assoc [ ("name", `String "pear"); ("n", `Int 2) ] ]); ("ok", `Bool true) ])
+  | "GET", "/logout" -> redirect "/" ~headers:[ ("Set-Cookie", "session=; Path=/; Max-Age=0") ]
+  | "GET", "/events" -> Stub.stream ~every:0.02 ~headers:[ ("Content-Type", "text/event-stream") ] [ "event: tick\ndata: 1\n"; "\ndata: 2\n\n"; "data: 3\n\n" ]
   | "GET", "/later" -> if Atomic.fetch_and_add tries 1 < 3 then Stub.reply ~status:503 "" else Stub.reply "done"
   | "GET", "/slow" -> Stub.after 2. (Stub.reply "slow")
   | "GET", "/hang-up" -> Stub.hang_up

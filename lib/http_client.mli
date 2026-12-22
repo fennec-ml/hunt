@@ -20,6 +20,11 @@ val upgrade :
   sw:Eio.Switch.t -> net:_ Eio.Net.t -> Url.t -> path:string -> headers:(string * string) list ->
   response * [ `R | `W | `Shutdown | `Flow ] Eio.Resource.t * Eio.Buf_read.t
 
+(** The status and headers as soon as they are there (the body empty), and the body piece by piece, [End_of_file] at its end. *)
+val stream :
+  sw:Eio.Switch.t -> net:_ Eio.Net.t -> Url.t -> meth:string -> path:string -> headers:(string * string) list -> body:string ->
+  response * (unit -> string)
+
 (** {1 Several requests over one connection} *)
 
 type kept

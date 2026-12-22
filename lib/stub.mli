@@ -38,6 +38,10 @@ val http : ?port:int -> ?handler:(request -> reply) -> unit -> request t
 val reply : ?status:int -> ?headers:(string * string) list -> string -> reply
 val json : ?status:int -> Yojson.Safe.t -> reply
 
+(** An answer in pieces, [every] so many seconds (default 0): a service that streams.
+    [stream ~headers:[ ("Content-Type", "text/event-stream") ] [ "data: one\n\n"; "data: two\n\n" ]] *)
+val stream : ?status:int -> ?headers:(string * string) list -> ?every:float -> string list -> reply
+
 (** Close the connection without an answer. *)
 val hang_up : reply
 

@@ -5,6 +5,7 @@ module Browser = Browser
 module System = System
 module App = App
 module Websocket = Websocket
+module Stream = Stream
 module Stub = Stub
 module Load = Load
 module Clock = Clock

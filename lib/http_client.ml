@@ -50,7 +50,22 @@ let read_body r ~meth ~status headers =
     | Some n when n >= 0 -> ( try Eio.Buf_read.take n r with End_of_file -> Eio.Buf_read.take_all r)
     | _ -> Eio.Buf_read.take_all r
 
-let rec read_response r ~meth =
+let some r = let n = Eio.Buf_read.buffered_bytes r in if n = 0 then Eio.Buf_read.ensure r 1; Eio.Buf_read.take (max 1 (Eio.Buf_read.buffered_bytes r)) r
+
+(* the same body as it comes *)
+let read_pieces r ~meth ~status headers =
+  if meth = "HEAD" || status = 204 || status = 304 then fun () -> raise End_of_file
+  else if mentions "transfer-encoding" "chunked" headers then
+    fun () ->
+      match int_of_string_opt ("0x" ^ String.trim (List.hd (String.split_on_char ';' (Eio.Buf_read.line r)))) with
+      | Some n when n > 0 -> let s = Eio.Buf_read.take n r in ignore (Eio.Buf_read.line r); s
+      | _ -> raise End_of_file
+  else begin
+    let left = ref (Option.value (Option.bind (find "content-length" headers) int_of_string_opt) ~default:max_int) in
+    fun () -> if !left <= 0 then raise End_of_file else let s = some r in left := !left - String.length s; s
+  end
+
+let rec read_response ?(read_body = read_body) r ~meth =
   let line = Eio.Buf_read.line r in
   let status =
     match String.split_on_char ' ' line with
@@ -61,7 +76,7 @@ let rec read_response r ~meth =
   | None -> failwith (Printf.sprintf "not an HTTP response: %S" line)
   | Some status ->
     let headers = read_headers r in
-    if status >= 100 && status < 200 && status <> 101 then read_response r ~meth
+    if status >= 100 && status < 200 && status <> 101 then read_response ~read_body r ~meth
     else { status; headers; body = read_body r ~meth ~status headers }
 
 (* ── connecting ── *)
@@ -124,6 +139,12 @@ let encode ~keep_alive ~host ~port ~meth ~path ~headers ~body =
 let send ?(keep_alive = false) c ~meth ~path ~headers ~body =
   Eio.Flow.copy_string (encode ~keep_alive ~host:c.host ~port:c.port ~meth ~path ~headers ~body) c.flow;
   read_response c.reader ~meth
+
+let stream ~sw ~net u ~meth ~path ~headers ~body =
+  let c = connect ~sw ~net u in
+  Eio.Flow.copy_string (encode ~keep_alive:false ~host:c.host ~port:c.port ~meth ~path ~headers ~body) c.flow;
+  let r = read_response c.reader ~meth ~read_body:(fun _ ~meth:_ ~status:_ _ -> "") in
+  (r, read_pieces c.reader ~meth ~status:r.status r.headers)
 
 let upgrade ~sw ~net u ~path ~headers =
   let c = connect ~sw ~net u in

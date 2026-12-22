@@ -1,6 +1,6 @@
 module Text = Hunt_unit.Text
 
-(* ── a tag scanner: enough HTML to read the forms of a page a server rendered ── *)
+(* ── reading the HTML a server rendered: scripts are text, and what is left open closes where a browser closes it ── *)
 
 let unescape s =
   if not (String.contains s '&') then s
@@ -30,11 +30,11 @@ let unescape s =
     Buffer.contents b
   end
 
-type tag = { name : string; attrs : (string * string) list }
+type token = Open of string * (string * string) list | Close of string | Text of string
 
 let is_space = function ' ' | '\n' | '\t' | '\r' | '\012' -> true | _ -> false
 
-let tags html =
+let tokens html =
   let n = String.length html in
   let rec skip p i = if i < n && p html.[i] then skip p (i + 1) else i in
   let word i = let j = skip (fun c -> not (is_space c || c = '>' || c = '=' || c = '/')) i in (String.lowercase_ascii (String.sub html i (j - i)), j) in
@@ -56,55 +56,142 @@ let tags html =
           attrs stop ((name, unescape (String.sub html k (stop - k))) :: acc)
       else attrs j ((name, "") :: acc)
   in
-  let past marker i = match Text.index_of ~from:i html marker with Some j -> j + String.length marker | None -> n in
-  let rec go i acc =
+  let upto marker i = Option.value (Text.index_of ~from:i html marker) ~default:n in
+  let after marker i = min n (upto marker i + String.length marker) in
+  let raw from until acc = if until > from then Text (String.sub html from (until - from)) :: acc else acc in
+  let text from until acc = if until > from then Text (unescape (String.sub html from (until - from))) :: acc else acc in
+  (* [from]: where the text not yet taken begins *)
+  let rec go from i acc =
     match if i < n then String.index_from_opt html i '<' else None with
-    | None -> List.rev acc
-    | Some i when i + 3 < n && String.sub html i 4 = "<!--" -> go (past "-->" (i + 4)) acc
+    | None -> List.rev (text from n acc)
+    | Some i when i + 3 < n && String.sub html i 4 = "<!--" -> let next = after "-->" (i + 4) in go next next (text from i acc)
+    | Some i when i + 1 < n && html.[i + 1] = '!' -> let next = after ">" i in go next next (text from i acc)
     | Some i ->
       let closing = i + 1 < n && html.[i + 1] = '/' in
-      let name, j = word (if closing then i + 2 else i + 1) in
-      if name = "" then go (i + 1) acc
+      let start = if closing then i + 2 else i + 1 in
+      let name, j = if start < n && (match html.[start] with 'a' .. 'z' | 'A' .. 'Z' -> true | _ -> false) then word start else ("", i) in
+      if name = "" then go from (i + 1) acc
       else
         let attrs, next = attrs j [] in
-        let next = if closing || (name <> "script" && name <> "style") then next else past ("</" ^ name) next in
-        go next ({ name = (if closing then "/" ^ name else name); attrs } :: acc)
+        let acc = text from i acc in
+        if closing then go next next (Close name :: acc)
+        else if name = "script" || name = "style" then begin
+          let stop = upto ("</" ^ name) next in
+          go stop stop (raw next stop (Open (name, attrs) :: acc))
+        end
+        else go next next (Open (name, attrs) :: acc)
   in
-  go 0 []
+  go 0 0 []
+
+(* ── the page as a tree ── *)
+
+type element = { tag : string; attrs : (string * string) list; parent : element option; mutable children : node list }
+and node = Element of element | Words of string
+
+let void = [ "area"; "base"; "br"; "col"; "embed"; "hr"; "img"; "input"; "link"; "meta"; "source"; "track"; "wbr" ]
+
+let blocks =
+  [ "address"; "article"; "aside"; "blockquote"; "div"; "dl"; "fieldset"; "footer"; "form"; "h1"; "h2"; "h3"; "h4"; "h5"; "h6"; "header"; "hr"; "main";
+    "nav"; "ol"; "p"; "pre"; "section"; "table"; "ul" ]
+
+(* what an opening tag ends, and what keeps it from looking further up *)
+let ends = function
+  | "li" -> ([ "li" ], [ "ul"; "ol" ])
+  | "dt" | "dd" -> ([ "dt"; "dd" ], [ "dl" ])
+  | "option" | "optgroup" -> ([ "option" ], [ "select" ])
+  | "tr" -> ([ "tr"; "td"; "th" ], [ "table" ])
+  | "td" | "th" -> ([ "td"; "th" ], [ "tr"; "table" ])
+  | "tbody" | "thead" | "tfoot" -> ([ "tbody"; "thead"; "tfoot"; "tr"; "td"; "th" ], [ "table" ])
+  | t when List.mem t blocks -> ([ "p" ], [ "button"; "td"; "th"; "table"; "body"; "li"; "div" ])
+  | _ -> ([], [])
+
+let parse html =
+  let document = { tag = "#document"; attrs = []; parent = None; children = [] } in
+  let add parent node = parent.children <- node :: parent.children in
+  let close_for name at =
+    let closed, stop = ends name in
+    let rec up at last = if List.mem at.tag stop then last else match at.parent with None -> last | Some p -> up p (if List.mem at.tag closed then p else last) in
+    if closed = [] then at else up at at
+  in
+  let rec close name at = if at.tag = name then at.parent else Option.bind at.parent (close name) in
+  let step at = function
+    | Text s -> add at (Words s); at
+    | Open (tag, attrs) ->
+      let at = close_for tag at in
+      let e = { tag; attrs; parent = Some at; children = [] } in
+      add at (Element e);
+      if List.mem tag void then at else e
+    | Close name -> Option.value (close name at) ~default:at
+  in
+  ignore (List.fold_left step document (tokens html));
+  let rec order e = e.children <- List.rev e.children; List.iter (function Element c -> order c | Words _ -> ()) e.children in
+  order document;
+  document
+
+let elements e = List.filter_map (function Element c -> Some c | Words _ -> None) e.children
+
+let inside e =
+  let rec go acc e = List.fold_left (fun acc c -> go (c :: acc) c) acc (elements e) in
+  List.rev (go [] e)
+
+let siblings e = match e.parent with Some p -> elements p | None -> [ e ]
+let rec is_inside e outer = match e.parent with Some p -> p == outer || is_inside p outer | None -> false
+let squash s = String.concat " " (List.filter (( <> ) "") (String.split_on_char ' ' (String.map (fun c -> if is_space c then ' ' else c) s)))
+
+let text_without skipped e =
+  let b = Buffer.create 64 in
+  let rec go e = List.iter (function Words s -> Buffer.add_string b s | Element c -> if not (List.mem c.tag skipped) then go c) e.children in
+  go e;
+  squash (Buffer.contents b)
+
+let text = text_without [ "script"; "style" ]
+
+(* without the mark of a required field, or what a select inside offers *)
+let label e =
+  let t = text_without [ "select"; "textarea"; "script" ] e in
+  if String.ends_with ~suffix:"*" t then squash (String.sub t 0 (String.length t - 1)) else t
+
+let show e =
+  let attrs = String.concat "" (List.map (fun (k, v) -> if v = "" then " " ^ k else Printf.sprintf " %s=%S" k v) e.attrs) in
+  let t = text e in
+  Printf.sprintf "<%s%s>%s" e.tag attrs (if String.length t > 100 then String.sub t 0 97 ^ "..." else t)
 
 (* ── forms ── *)
 
 type form = { action : string option; meth : string; fields : string list; hidden : (string * string) list }
 
-let hidden_of tags =
+let hidden_of tokens =
   List.filter_map
-    (fun t ->
-      match List.assoc_opt "type" t.attrs, List.assoc_opt "name" t.attrs with
-      | Some ty, Some name when t.name = "input" && String.lowercase_ascii ty = "hidden" ->
-        Some (name, Option.value (List.assoc_opt "value" t.attrs) ~default:"")
+    (function
+      | Open ("input", attrs) -> (
+        match List.assoc_opt "type" attrs, List.assoc_opt "name" attrs with
+        | Some ty, Some name when String.lowercase_ascii ty = "hidden" -> Some (name, Option.value (List.assoc_opt "value" attrs) ~default:"")
+        | _ -> None)
       | _ -> None)
-    tags
+    tokens
 
+(* in the order of the text, not by the tree: a form may be left open, or begin in one cell of a table and end in another *)
 let forms html =
-  let close (f : tag) inside =
+  let close attrs inside =
     let inside = List.rev inside in
-    { action = (match List.assoc_opt "action" f.attrs with Some "" | None -> None | a -> a);
-      meth = String.uppercase_ascii (Option.value (List.assoc_opt "method" f.attrs) ~default:"get");
-      fields = List.filter_map (fun t -> if List.mem t.name [ "input"; "select"; "textarea"; "button" ] then List.assoc_opt "name" t.attrs else None) inside;
+    let control = function Open (("input" | "select" | "textarea" | "button"), attrs) -> List.assoc_opt "name" attrs | _ -> None in
+    { action = (match List.assoc_opt "action" attrs with Some "" | None -> None | a -> a);
+      meth = String.uppercase_ascii (Option.value (List.assoc_opt "method" attrs) ~default:"get");
+      fields = List.filter_map control inside;
       hidden = hidden_of inside }
   in
   let rec go current acc = function
     | [] -> List.rev (match current with Some (f, inside) -> close f inside :: acc | None -> acc)
     | t :: rest -> (
-      match t.name, current with
-      | "form", None -> go (Some (t, [])) acc rest
-      | "/form", Some (f, inside) -> go None (close f inside :: acc) rest
+      match t, current with
+      | Open ("form", attrs), None -> go (Some (attrs, [])) acc rest
+      | Close "form", Some (f, inside) -> go None (close f inside :: acc) rest
       | _, Some (f, inside) -> go (Some (f, t :: inside)) acc rest
       | _, None -> go None acc rest)
   in
-  go None [] (tags html)
+  go None [] (tokens html)
 
-let hidden html = hidden_of (tags html)
+let hidden html = hidden_of (tokens html)
 
 let%test_unit "the forms of a page" =
   let page =

@@ -27,6 +27,29 @@ let%http "bodies" = fun () ->
   check "a megabyte" (fun () -> post "/echo" ~body:(String.make 1_000_000 'x') ~expect:[ body_length 1_000_000 ]);
   check "HEAD has none" (fun () -> head "/nope" ~expect:[ status 404 ])
 
+let%http "a page, by what it holds" = fun () ->
+  get "/shop" ~expect:[ html_has "button.add"; html_has_no ".nope"; html_text "h1" "Shop"; html_count "section" 2; html_attr "label=Colour" "id" "color" ];
+  Hunt.Unit.check_eq "read" ~expected:([ "Pears"; "Plums" ], [ "#kept" ]) ~got:(read_texts "section p", read_attrs "section:has-text(\"Plums\") a" "href");
+  refused "h1 is there: <h1>Shop" (fun () -> get "/shop" ~expect:[ html_has "h1 b" ]);
+  get "/json" ~expect:[ body_golden "json.golden" ]
+
+let%http "several who ask" = fun () ->
+  let ada = client () and bob = client ~headers:[ ("Cookie", "session=bob") ] () in
+  as_ ada (fun () -> submit "/login" [ ("name", "ada"); ("password", "right") ]);
+  as_ bob (fun () -> get "/home" ~expect:[ html_text ".hello" "bob" ]);
+  as_ ada (fun () -> get "/home" ~expect:[ html_text ".hello" "ada" ]);
+  get "/home" ~expect:[ redirect_to "/login" ];
+  as_ ada (fun () -> get "/logout"; get "/home" ~expect:[ redirect_to "/login" ])
+
+let%http "an answer that goes on" = fun () ->
+  let is what expected got = Hunt.Unit.check_eq what ~expected ~got in
+  stream "/events" (fun s ->
+      is "first" ("tick", "1") (let e = Hunt.Stream.event s in (e.event, e.data));
+      is "second" "2" (Hunt.Stream.event s).data;
+      is "the rest" "data: 3\n\n" (Hunt.Stream.rest s);
+      refused "ended" (fun () -> Hunt.Stream.line s));
+  stream "/later" ~expect:[ status 503 ] (fun s -> refused "the response ended" (fun () -> Hunt.Stream.chunk s))
+
 let%http "json" = fun () ->
   get "/json" ~expect:[ is_json; json_path_is "items.0.name" "pear"; json_length "items" 1; json_is "ok" (`Bool true); json_is_number "items.0.n" ];
   refused "items.1" (fun () -> get "/json" ~expect:[ json_has "items.1" ])

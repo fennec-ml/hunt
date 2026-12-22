@@ -6,14 +6,16 @@ include Expect
 
 type exchange = { what : string; response : response; ms : float }
 
+type client = { base : Url.t option; endpoint : string option; host : string option; headers : (string * string) list; mutable jar : (string * string) list }
+
 type session = {
   net : [ `Generic | `Unix ] Eio.Net.ty Eio.Resource.t;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
   app : App.instance option;
   section : Reporter.section option;
   file : string;
+  who : client;  (* cookies, and what every request of this client says *)
   mutable last : exchange option;
-  mutable jar : (string * string) list;
   mutable checks : int;
   mutable kept : (string * Http_client.kept) option;  (* a load client's connection *)
   keep : Eio.Switch.t option;
@@ -21,10 +23,30 @@ type session = {
 
 let key : session Eio.Fiber.key = Eio.Fiber.create_key ()
 
+let current () = match Eio.Fiber.get key with s -> s | exception Effect.Unhandled _ -> None
+
 let session () =
-  match Eio.Fiber.get key with
+  match current () with
   | Some s -> s
-  | None | (exception Effect.Unhandled _) -> failwith "a request outside of a test: write it inside let%http \"...\" = fun () -> ..."
+  | None -> failwith "a request outside of a test: write it inside let%http \"...\" = fun () -> ..., or say where to with as_ (client ~at:\"http://...\" ())"
+
+let anyone = { base = None; endpoint = None; host = None; headers = []; jar = [] }
+
+(* ── who is asking ── *)
+
+let client ?at ?endpoint ?host ?(headers = []) () =
+  let given = match current () with Some s -> s.who | None -> anyone in
+  let or_ a b = match a with None -> b | a -> a in
+  { base = or_ (Option.map Url.parse at) given.base; endpoint = or_ endpoint (if at = None then given.endpoint else None); host = or_ host given.host;
+    headers = headers @ List.filter (fun (k, _) -> Http_client.find k headers = None) given.headers; jar = [] }
+
+let as_ who f =
+  match current () with
+  | Some s -> Eio.Fiber.with_binding key { s with who; last = None; kept = None } f
+  | None ->
+    Ambient.run (fun env ->
+        let s = { net = Eio.Stdenv.net env; clock = Eio.Stdenv.clock env; app = None; section = None; file = ""; who; last = None; checks = 0; kept = None; keep = None } in
+        Eio.Fiber.with_binding key s f)
 
 (* ── requests ── *)
 
@@ -63,8 +85,9 @@ let encode_body ?json ?multipart ?form ?body () =
 let absolute path = List.exists (fun prefix -> String.starts_with ~prefix path) [ "http://"; "https://"; "ws://"; "wss://" ]
 
 let target s ?endpoint path : Url.t * string =
-  match endpoint, s.app with
-  | None, _ when absolute path -> let u = Url.parse path in (u, if u.path = "" then "/" else u.path)
+  match (if endpoint = None then s.who.endpoint else endpoint), s.app with
+  | _ when endpoint = None && s.who.base <> None && not (absolute path) -> let u = Option.get s.who.base in (u, u.path ^ path)
+  | _ when absolute path -> let u = Url.parse path in (u, if u.path = "" then "/" else u.path)
   | _, None ->
     failwith (Printf.sprintf "no app to send %s to. Name one with Hunt.app (Hunt.App.command ...), or set %s" path App.env_url)
   | None, Some app -> (app.url, app.url.path ^ path)
@@ -78,7 +101,7 @@ let redirected (url : Url.t) ~from location : Url.t * string =
     let base = match String.index_opt from '?' with Some i -> String.sub from 0 i | None -> from in
     (url, String.sub base 0 (String.rindex base '/' + 1) ^ location)
 
-let update_jar jar cookies = List.fold_left (fun jar (k, v) -> (k, v) :: List.remove_assoc k jar) jar cookies
+let update_jar ?(gone = []) jar cookies = List.fold_left (fun jar (k, v) -> let rest = List.remove_assoc k jar in if List.mem k gone then rest else (k, v) :: rest) jar cookies
 
 let transport s (url : Url.t) ~meth ~path ~headers ~body =
   match s.keep with
@@ -92,7 +115,7 @@ let transport s (url : Url.t) ~meth ~path ~headers ~body =
      | Some (o, k) when o = origin -> ( try answered (send k) with End_of_file | Eio.Io _ -> answered (send (fresh ())))
      | _ -> answered (send (fresh ())))
 
-let cookies s = if s.jar = [] then [] else [ ("Cookie", String.concat "; " (List.map (fun (k, v) -> k ^ "=" ^ v) s.jar)) ]
+let cookies s = if s.who.jar = [] then [] else [ ("Cookie", String.concat "; " (List.map (fun (k, v) -> k ^ "=" ^ v) s.who.jar)) ]
 let host_header = function Some h -> [ ("Host", h) ] | None -> []
 
 let request meth ?(headers = []) ?host ?endpoint ?body ?(query = []) ?form ?json ?multipart ?(follow = false) ?(timeout = 10.) ?(expect = []) path =
@@ -100,7 +123,8 @@ let request meth ?(headers = []) ?host ?endpoint ?body ?(query = []) ?form ?json
   let url, path = target s ?endpoint path in
   let path = if query = [] then path else path ^ (if String.contains path '?' then "&" else "?") ^ encode_pairs query in
   let body, typed = encode_body ?json ?multipart ?form ?body () in
-  let host = host_header host in
+  let host = host_header (if host = None then s.who.host else host) in
+  let headers = headers @ List.filter (fun (k, _) -> Http_client.find k headers = None) s.who.headers in
   let what = meth ^ " " ^ path in
   let once (url, path) ~meth ~headers ~body =
     let r =
@@ -110,7 +134,7 @@ let request meth ?(headers = []) ?host ?endpoint ?body ?(query = []) ?form ?json
       | exception Eio.Io (e, _) -> failwith (Printf.sprintf "%s: %s" what (Format.asprintf "%a" Eio.Exn.pp_err e))
       | exception End_of_file -> failwith (what ^ ": the connection closed without an answer")
     in
-    s.jar <- update_jar s.jar (set_cookies r.headers);
+    s.who.jar <- update_jar s.who.jar ~gone:(removed_cookies r.headers) (set_cookies r.headers);
     r
   in
   let rec chase hops ((_, path) as at) (r : response) =
@@ -150,14 +174,24 @@ let header_opt name = Http_client.find name (response ()).headers
 let json () = parse_json (response ())
 let json_path path = plain (at path (response ()))
 let json_field name = match json () with `Assoc _ -> json_path name | _ -> failwith "the body is not a JSON object"
-let cookie_opt name = List.assoc_opt name (session ()).jar
+let cookie_opt name = List.assoc_opt name (session ()).who.jar
 
 let cookie name =
   match cookie_opt name with
   | Some v -> v
-  | None -> failwith (Printf.sprintf "no cookie %S (there are: %s)" name (String.concat ", " (List.map fst (session ()).jar)))
+  | None -> failwith (Printf.sprintf "no cookie %S (there are: %s)" name (String.concat ", " (List.map fst (session ()).who.jar)))
 
 let max_elapsed ms _ = let took = elapsed_ms () in if took > ms then failwith (Printf.sprintf "took %.0f ms, over %.0f ms" took ms)
+
+let element selector = Expect.element selector (response ())
+let elements selector = snd (Expect.elements selector (response ()))
+let read_text selector = Html.text (element selector)
+let read_texts selector = List.map Html.text (elements selector)
+let read_attr selector name = List.assoc_opt name (element selector).attrs
+let read_attrs selector name = List.filter_map (fun (e : Html.element) -> List.assoc_opt name e.attrs) (elements selector)
+let read_count selector = List.length (elements selector)
+
+let body_golden file r = try Hunt_unit.Golden.file file r.body with Hunt_unit.Golden.Mismatch _ as m -> failwith (Hunt_unit.describe m)
 
 let hidden_opt name = List.assoc_opt name (Html.hidden (response_body ()))
 
@@ -212,11 +246,27 @@ let websocket ?(headers = []) ?host ?endpoint ?protocols path f =
   let s = session () in
   let url, path = target s ?endpoint path in
   Eio.Switch.run @@ fun sw ->
-  let connect () = Websocket.connect ~sw ~net:s.net (Url.origin url ^ path) ~headers:(cookies s @ host_header host @ headers) ?protocols in
+  let connect () = Websocket.connect ~sw ~net:s.net (Url.origin url ^ path) ~headers:(cookies s @ host_header (if host = None then s.who.host else host) @ headers @ s.who.headers) ?protocols in
   let socket = try connect () with Eio.Io (e, _) -> failwith (Printf.sprintf "%s: %s" path (Format.asprintf "%a" Eio.Exn.pp_err e)) in
   let result = f socket in
   Websocket.close socket;
   result
+
+(* ── responses that go on ── *)
+
+let stream ?(headers = []) ?host ?endpoint ?json ?form ?body ?meth ?(expect = [ status_2xx ]) path f =
+  let s = session () in
+  let url, path = target s ?endpoint path in
+  let body, typed = encode_body ?json ?form ?body () in
+  let meth = match meth with Some m -> m | None -> if body = "" then "GET" else "POST" in
+  let headers = typed @ headers @ List.filter (fun (k, _) -> Http_client.find k headers = None) s.who.headers in
+  Eio.Switch.run @@ fun sw ->
+  let response, read =
+    try Http_client.stream ~sw ~net:s.net url ~meth ~path ~body ~headers:(cookies s @ host_header (if host = None then s.who.host else host) @ headers)
+    with Eio.Io (e, _) -> failwith (Printf.sprintf "%s %s: %s" meth path (Format.asprintf "%a" Eio.Exn.pp_err e))
+  in
+  List.iter (fun (a : assertion) -> a response) expect;
+  f (Stream.make ~sw read)
 
 (* ── waiting, receiving, load ── *)
 
@@ -231,7 +281,7 @@ let sink f =
 let load ?clients ?calls ?seconds f =
   let s = session () in
   let client work =
-    Eio.Switch.run (fun sw -> Eio.Fiber.with_binding key { s with last = None; kept = None; keep = Some sw } work)
+    Eio.Switch.run (fun sw -> Eio.Fiber.with_binding key { s with who = { s.who with jar = s.who.jar }; last = None; kept = None; keep = Some sw } work)
   in
   let result = Load.run ?clients ?calls ?seconds ~client f in
   Option.iter (fun section -> Reporter.note section (Load.to_string result)) s.section;
@@ -257,7 +307,7 @@ let judged f =
 let check name body =
   let s = session () in
   s.checks <- s.checks + 1;
-  let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key { s with last = None; jar = [] } body) in
+  let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key { s with last = None; who = { s.who with jar = [] } } body) in
   match s.section, outcome with
   | Some section, _ -> Reporter.case section ~tier ~grep:s.file ~case:{ (Hunt_unit.by_hand name) with file = "" } ~ms outcome
   | None, Failed m -> failwith (name ^ ": " ^ m)
@@ -266,7 +316,7 @@ let check name body =
 let register ?app (case : Hunt_unit.case) body =
   Scenario.add ~tier ?app case (fun w app section ->
       let s =
-        { net = Eio.Stdenv.net w.env; clock = Eio.Stdenv.clock w.env; app; section = Some section; file = case.name; last = None; jar = []; checks = 0; kept = None; keep = None }
+        { net = Eio.Stdenv.net w.env; clock = Eio.Stdenv.clock w.env; app; section = Some section; file = case.name; last = None; who = anyone; checks = 0; kept = None; keep = None }
       in
       Reporter.heading section case.name ~note:(match app with Some a -> Url.origin a.url | None -> "");
       let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key s (fun () -> Scenario.limited w case ~default:300. body)) in

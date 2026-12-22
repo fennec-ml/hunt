@@ -43,6 +43,44 @@ let is_json = content_type "json"
 let is_html = content_type "html"
 let redirect_to target r = status_3xx r; header_contains "Location" target r
 
+(* ── HTML, by selector ── *)
+
+let matches found selector = match List.length found with 1 -> Printf.sprintf "1 element matches %S" selector | n -> Printf.sprintf "%d elements match %S" n selector
+
+(* what there is instead: as much of the selector as finds something *)
+let nearest page selector =
+  let rec shorter s =
+    match String.rindex_opt (String.trim s) ' ' with
+    | None -> None
+    | Some i -> ( let s = String.trim (String.sub s 0 i) in match Selector.all page s with [] | (exception Failure _) -> shorter s | found -> Some (s, found))
+  in
+  match shorter selector with
+  | Some (s, found) -> Printf.sprintf "%s is there: %s" s (Html.show (List.hd found))
+  | None -> "the page says: " ^ preview (Html.text page)
+
+let elements selector r = let page = Html.parse r.body in (page, Selector.all page selector)
+let element selector r = match elements selector r with _, e :: _ -> e | page, [] -> fail "nothing matches %S\n%s" selector (nearest page selector)
+let html_has selector r = ignore (element selector r)
+let html_has_no selector r = match elements selector r with _, [] -> () | _, (e :: _ as l) -> fail "%s: %s" (matches l selector) (Html.show e)
+
+let html_text selector text r =
+  let _, found = elements selector r in
+  if found = [] then html_has selector r;
+  if not (List.exists (fun e -> Text.contains (Html.text e) (Html.squash text)) found) then
+    fail "%S says %s\nand nowhere %S" selector (String.concat ", " (List.map (fun e -> Printf.sprintf "%S" (preview (Html.text e))) (List.filteri (fun i _ -> i < 8) found))) text
+
+let html_count selector n r =
+  let page, found = elements selector r in
+  let l = List.length found in
+  if l <> n then fail "%s, expected %d\n%s" (matches found selector) n (if l = 0 then nearest page selector else String.concat "\n" (List.map Html.show (List.filteri (fun i _ -> i < 8) found)))
+
+let html_attr selector name expected r =
+  let e = element selector r in
+  match List.assoc_opt name e.attrs with
+  | Some v when v = expected -> ()
+  | Some v -> fail "%S has %s=%S, expected %S" selector name v expected
+  | None -> fail "%S has no %s: %s" selector name (Html.show e)
+
 (* ── cookies ── *)
 
 let set_cookies headers =
@@ -53,6 +91,32 @@ let set_cookies headers =
         let pair = match String.index_opt v ';' with Some i -> String.sub v 0 i | None -> v in
         Option.map (fun i -> (String.trim (String.sub pair 0 i), String.trim (String.sub pair (i + 1) (String.length pair - i - 1)))) (String.index_opt pair '='))
     headers
+
+let months = [ "jan"; "feb"; "mar"; "apr"; "may"; "jun"; "jul"; "aug"; "sep"; "oct"; "nov"; "dec" ]
+
+(* "Thu, 01 Jan 1970 00:00:00 GMT", with spaces or dashes, before now *)
+let past date =
+  match Scanf.sscanf (String.map (function '-' -> ' ' | c -> c) date) "%_s@, %d %s %d %d:%d:%d" (fun d m y h mi s -> (y, m, d, h, mi, s)) with
+  | exception (Scanf.Scan_failure _ | Failure _ | End_of_file) -> false
+  | y, m, d, h, mi, s ->
+    let t = Unix.gmtime (Unix.time ()) in
+    let month = Option.value (List.find_index (String.equal (String.lowercase_ascii m)) months) ~default:0 in
+    ((if y < 100 then 2000 + y else y), month, d, h, mi, s) <= (t.tm_year + 1900, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+
+(* the cookies a response takes back *)
+let removed_cookies headers =
+  List.filter
+    (fun (k, v) ->
+      String.lowercase_ascii k = "set-cookie"
+      && List.exists
+           (fun a ->
+             match List.map String.trim (String.split_on_char '=' a) with
+             | [ k; n ] when String.lowercase_ascii k = "max-age" -> Option.fold ~none:false ~some:(fun n -> n <= 0) (int_of_string_opt n)
+             | [ k; date ] when String.lowercase_ascii k = "expires" -> past date
+             | _ -> false)
+           (List.tl (String.split_on_char ';' v)))
+    headers
+  |> set_cookies |> List.map fst
 
 let has_cookie name r = if not (List.mem_assoc name (set_cookies r.headers)) then fail "no cookie %S is set" name
 let no_cookie name r = if List.mem_assoc name (set_cookies r.headers) then fail "the cookie %S is set" name
@@ -127,6 +191,21 @@ let%test_unit "headers and cookies" =
   is_json r; header_is "Content-Type" "application/json" r; redirect_to "/home" r; no_header "X" r; has_cookie "sid" r; no_cookie "x" r;
   Hunt_unit.check_eq "cookies" ~expected:[ ("sid", "a=b") ] ~got:(set_cookies r.headers);
   Hunt_unit.check "wrong ones" (List.for_all (fun a -> fails a r) [ is_html; has_header "X"; no_header "location"; redirect_to "/away"; no_cookie "sid" ])
+
+let%test "cookies taken back" =
+  removed_cookies
+    [ ("Set-Cookie", "a=1; Max-Age=0"); ("set-cookie", "b=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"); ("Set-Cookie", "c=1; Max-Age=60");
+      ("Set-Cookie", "d=1; expires=Fri, 01-Jan-2100 00:00:00 GMT"); ("Set-Cookie", "e=1") ]
+  = [ "a"; "b" ]
+
+let%test_unit "HTML" =
+  let r = answer {|<ul class=beds><li data-id=7>Dune  <b>bed</b><li>Oat</ul><p>Nothing else</p>|} in
+  html_has ".beds li" r; html_has_no "ol" r; html_text "li" "Oat" r; html_text "li" "Dune bed" r; html_count "li" 2 r; html_attr "li" "data-id" "7" r;
+  let said a = match a r with () -> "passed" | exception Failure m -> m in
+  Hunt_unit.check_eq "in words"
+    ~expected:[ "nothing matches \".beds .bed\"\n.beds is there: <ul class=\"beds\">Dune bed Oat"; "1 element matches \"p\": <p>Nothing else";
+                "\"li\" says \"Dune bed\", \"Oat\"\nand nowhere \"Rye\""; "\"li\" has data-id=\"7\", expected \"8\"" ]
+    ~got:[ said (html_has ".beds .bed"); said (html_has_no "p"); said (html_text "li" "Rye"); said (html_attr "li" "data-id" "8") ]
 
 let%test_unit "JSON" =
   let r = answer {|{"user":{"name":"alice","tags":["a","b"]},"id":"550e8400-e29b-41d4-a716-446655440000","n":30,"ok":true,"none":null,"when":"2026-01-02T03:04:05Z"}|} in

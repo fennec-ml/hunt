@@ -4,10 +4,11 @@
 type request = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
 type mail = { from : string; recipients : string list; subject : string; headers : (string * string) list; body : string }
 
-type reply = Reply of { status : int; headers : (string * string) list; body : string } | Hang_up | After of float * reply
+type reply = Reply of { status : int; headers : (string * string) list; body : string } | Pieces of { status : int; headers : (string * string) list; every : float; pieces : string list } | Hang_up | After of float * reply
 
 let reply ?(status = 200) ?(headers = []) body = Reply { status; headers; body }
 let json ?status j = reply ?status ~headers:[ ("Content-Type", "application/json") ] (Yojson.Safe.to_string j)
+let stream ?(status = 200) ?(headers = []) ?(every = 0.) pieces = Pieces { status; headers; every; pieces }
 let hang_up = Hang_up
 let after seconds r = After (seconds, r)
 
@@ -120,6 +121,13 @@ let read_request ic =
 let rec answer oc = function
   | After (s, r) -> Thread.delay s; answer oc r
   | Hang_up -> raise Exit
+  | Pieces { status; headers; every; pieces } ->
+    Printf.fprintf oc "HTTP/1.1 %d Stub\r\nTransfer-Encoding: chunked\r\n" status;
+    List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;
+    output_string oc "\r\n";
+    List.iteri (fun i p -> if i > 0 && every > 0. then Thread.delay every; if p <> "" then Printf.fprintf oc "%x\r\n%s\r\n%!" (String.length p) p) pieces;
+    output_string oc "0\r\n\r\n";
+    flush oc
   | Reply { status; headers; body } ->
     Printf.fprintf oc "HTTP/1.1 %d Stub\r\nContent-Length: %d\r\n" status (String.length body);
     List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;

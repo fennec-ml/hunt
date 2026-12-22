@@ -27,6 +27,26 @@ val check : string -> (unit -> unit) -> unit
 (** Register a suite without the ppx, against an app of its own if given. *)
 val suite : ?app:App.t -> string -> (unit -> unit) -> unit
 
+(** {1 Who is asking}
+
+    Every request comes from a client: its cookies, and what all its requests have in common. A test starts with one that has
+    none; for a second user, or a header every request needs, make another.
+    {[
+      let ada = client () and api = client ~endpoint:"api" ~headers:[ bearer token ] () in
+      as_ ada (fun () -> submit "/login" [ ("name", "ada"); ("password", "right") ]);
+      as_ api (fun () -> get "/orders" ~expect:[ json_length "" 0 ]);
+      as_ ada (fun () -> get "/home" ~expect:[ html_text "h1" "Hello, Ada" ])
+    ]} *)
+
+type client
+
+(** [at] is another server than the app. With it requests work anywhere, in a system or a unit test too:
+    [as_ (client ~at:"http://localhost:4000" ()) (fun () -> get "/health" ~expect:[ status 200 ])]. What is not given is as for the client
+    that is asking now, but for its cookies. *)
+val client : ?at:string -> ?endpoint:string -> ?host:string -> ?headers:(string * string) list -> unit -> client
+
+val as_ : client -> (unit -> 'a) -> 'a
+
 (** {1 Requests}
 
     A path goes to the app; a whole address, [http://…], goes there. [endpoint] names another address of an app that has
@@ -121,6 +141,25 @@ val body_not_empty : assertion
 val body_length : int -> assertion
 val min_body_length : int -> assertion
 
+(** The same as in this file, next to the test: for an answer too long to write out. [HUNT_UPDATE=1] accepts what comes. *)
+val body_golden : string -> assertion
+
+(** {2 HTML}
+
+    What a page holds, by selector rather than by its markup: CSS, [text=Sign in], [label=Email], [li:has-text("Ada") a], and the
+    rest of {!Browser}'s language, but for what only a browser knows ([:hover]). *)
+
+val html_has : string -> assertion
+val html_has_no : string -> assertion
+
+(** [html_text ".total" "12.50"]: an element that matches says this, somewhere in its text. *)
+val html_text : string -> string -> assertion
+
+val html_count : string -> int -> assertion
+
+(** [html_attr "link[rel=canonical]" "href" "/beds"] *)
+val html_attr : string -> string -> string -> assertion
+
 (** {2 Headers and cookies} *)
 
 val header_is : string -> string -> assertion
@@ -180,7 +219,23 @@ val json_path : string -> string
 
 val json_field : string -> string
 
-(** A cookie this session holds. *)
+(** {2 Of a page}
+
+    The same selectors, to go on with what they find: [get (Option.get (read_attr "a.next" "href"))]. *)
+
+(** The text of the first element. *)
+val read_text : string -> string
+
+(** The text of each. *)
+val read_texts : string -> string list
+
+val read_attr : string -> string -> string option
+val read_attrs : string -> string -> string list
+val read_count : string -> int
+
+(** {2 Cookies} *)
+
+(** A cookie this client holds. *)
 val cookie : string -> string
 
 val cookie_opt : string -> string option
@@ -193,6 +248,14 @@ include module type of Hunt_unit.Text
     runs. [protocols] are the subprotocols to offer. A server that refuses fails the test with its answer. *)
 val websocket :
   ?headers:(string * string) list -> ?host:string -> ?endpoint:string -> ?protocols:string list -> string -> (Websocket.t -> 'a) -> 'a
+
+(** {1 Answers that go on} *)
+
+(** Ask, and read the answer while the server still writes it: server-sent events, a stream of lines. See {!Stream}. It is a [GET],
+    or a [POST] if it has a body; the status must be 2xx unless [expect] says otherwise. *)
+val stream :
+  ?headers:(string * string) list -> ?host:string -> ?endpoint:string -> ?json:Yojson.Safe.t -> ?form:(string * string) list -> ?body:string ->
+  ?meth:string -> ?expect:assertion list -> string -> (Stream.t -> 'a) -> 'a
 
 (** {1 Time and load} *)
 
