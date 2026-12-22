@@ -11,12 +11,9 @@
  (action
   (with-stdout-to
    output.txt
-   (setenv
-    NO_COLOR
-    1
-    (pipe-stdout
-     (run ./all.exe --verbose)
-     (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//"))))))
+   (pipe-stdout
+    (run ./all.exe --verbose)
+    (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//")))))
 
 (rule
  (alias runtest)

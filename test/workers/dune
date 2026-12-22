@@ -7,17 +7,11 @@
 (rule
  (with-stdout-to
   output.txt
-  (setenv
-   HUNT_ASCII
-   1
-   (setenv
-    NO_COLOR
+  (pipe-stdout
+   (with-accepted-exit-codes
     1
-    (pipe-stdout
-     (with-accepted-exit-codes
-      1
-      (run ./long.exe --verbose))
-     (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//"))))))
+    (run ./long.exe --verbose))
+   (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//"))))
 
 (rule
  (alias runtest)

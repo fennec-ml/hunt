@@ -1,7 +1,9 @@
-; The tests are built and run in a release build too: that is how opam tests a package.
+; The tests are built and run in a release build too: that is how opam tests a package. What they print is compared, so it
+; looks the same in every terminal and locale.
 
 (env
  (_
   (inline_tests enabled)
   (env-vars
-   (NO_COLOR 1))))
+   (NO_COLOR 1)
+   (HUNT_ASCII 1))))
