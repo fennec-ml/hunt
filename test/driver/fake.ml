@@ -75,16 +75,16 @@ let diag w (c : Cond.t) : Diag.t =
   let reason : Diag.reason =
     match c with
     | Visible s | Actionable s ->
-      if not (is_present w s) then Diag.No_match
+      if not (is_present w s) then Diag.No_match ""
       else ( match List.assoc_opt s w.hidden with Some r -> r | None -> Diag.Hidden_display "none" )
-    | Present _ -> Diag.No_match
+    | Present _ -> Diag.No_match ""
     | Hidden _ -> Diag.Still_visible
     | Detached s -> Diag.Still_present (n_match w s)
-    | Text (s, _) | Text_is (s, _) | Text_not (s, _) -> ( match List.assoc_opt s w.texts with Some x -> Diag.Text_mismatch x | None -> Diag.No_match )
-    | Value (s, _) -> if not (is_present w s) then Diag.No_match else Diag.Value_mismatch (List.assoc_opt s w.values)
-    | Checked (s, _) -> ( match List.assoc_opt s w.checked with Some b -> Diag.Checked_mismatch b | None -> Diag.No_match )
+    | Text (s, _) | Text_is (s, _) | Text_not (s, _) -> ( match List.assoc_opt s w.texts with Some x -> Diag.Text_mismatch x | None -> Diag.No_match "" )
+    | Value (s, _) -> if not (is_present w s) then Diag.No_match "" else Diag.Value_mismatch (List.assoc_opt s w.values)
+    | Checked (s, _) -> ( match List.assoc_opt s w.checked with Some b -> Diag.Checked_mismatch b | None -> Diag.No_match "" )
     | Attr (s, n, _) ->
-      if not (is_present w s) then Diag.No_match
+      if not (is_present w s) then Diag.No_match ""
       else ( match List.find_map (fun (a, b, cc) -> if a = s && b = n then Some cc else None) w.attrs with
              | Some actual -> Diag.Attr_mismatch actual | None -> Diag.Attr_absent )
     | Count _ -> Diag.Wrong_count (if matched < 0 then 0 else matched)

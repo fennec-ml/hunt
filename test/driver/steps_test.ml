@@ -98,7 +98,7 @@ let%test "another user: a page apart, in the same report" =
 
 (* ── why a step fails ── *)
 
-let%test "nothing there" = reason (Fake.world ()) (D.wait_visible ".x") = Some No_match
+let%test "nothing there" = reason (Fake.world ()) (D.wait_visible ".x") = Some (No_match "")
 
 let%test "there, but not to be used" =
   List.for_all

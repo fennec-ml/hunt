@@ -11,6 +11,21 @@ let%browser "things by the names a person uses" = fun page ->
   |> click "label=Gift" |> expect_checked ".gift"
   |> click ".cart text=Remove" |> expect_js "location.hash === '#removed'" |> ignore
 
+(* selector.ml reads the page's HTML, page.js the page *)
+let%browser "both readers of selectors find the same" = fun page ->
+  let same path selectors =
+    let html = page |> goto path |> eval_get "document.documentElement.outerHTML" in
+    List.iter (fun s -> Hunt.Unit.check_eq (path ^ " " ^ s) ~expected:(Hunt.Unit.Page.texts s html) ~got:(read_texts s page)) selectors
+  in
+  same "/desk"
+    [ "link=Orders"; "role=link"; "navigation=Main >> link^=Ord"; "region=Cart >> button^=Card"; "button=Card Pay"; ".pay button*=Pay"; "dialog=Delete it? >> button=Yes";
+      "button=Submit"; "button=Close"; "textbox=Mail"; "role=alert"; "button=Save"; "button^=Save"; "button^=Save nth=-1"; "table=Orders >> row=Ada 12"; "cell=12"; "text^=Del";
+      "text*=let"; "label^=Ma"; "a[href='/x button=Save']"; "heading=Cart"; "role=button"; "group=Size >> radio=Small"; "text*=a"; "role=nothing"; "button=" ];
+  same "/shop" [ "text=Remove"; "button=Add to cart"; "combobox=Colour"; "checkbox*=Gi"; ".cart text=Remove"; "label=Your name"; "option=Red"; "role=listitem" ]
+
+let%browser "a click by role" = fun page ->
+  page |> goto "/shop" |> click "button=Add to cart" |> expect_text ".count" "1" |> check "checkbox=Gift" |> fill "textbox^=Your" "Ada" |> expect_value "[name=name]" "Ada" |> ignore
+
 let%browser "the keyboard" = fun page ->
   page |> goto "/shop" |> press ".gift" "Space" |> expect_checked ".gift"
   |> press "[name=name]" "a" |> expect_value "[name=name]" "a"

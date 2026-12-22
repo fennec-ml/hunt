@@ -38,6 +38,9 @@ val text : element -> string
 (** A label's own words. *)
 val label : element -> string
 
+(** Its contents as a screen reader says them: pictures by their [alt], nothing that is hidden. *)
+val spoken : element -> string
+
 val squash : string -> string
 
 (** For a reader: the tag, and its text. *)

@@ -37,7 +37,7 @@ end
 (** Why it did not come about. Next to the reason, what the page looked like at that moment. *)
 module Diag = struct
   type reason =
-    | No_match
+    | No_match of string  (** what comes nearest, or [""] *)
     | In_frame of string  (** what would match, inside a frame *)
     | Bad_selector of string
     | Hidden_display of string

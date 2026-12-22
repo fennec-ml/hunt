@@ -41,7 +41,7 @@ let%golden "a wrong text" =
 
 let%golden "a selector that breaks off half way" =
   render ~label:{|click ".cart .item .price"|}
-    (diag ~selector:(Some ".cart .item .price") ~matched:0 ~probe:[ (".cart", true); (".cart .item", true); (".cart .item .price", false) ] No_match)
+    (diag ~selector:(Some ".cart .item .price") ~matched:0 ~probe:[ (".cart", true); (".cart .item", true); (".cart .item .price", false) ] (No_match ""))
   [@@is {|  pipeline  (stopped at step 1 of 1)
     > 1  click ".cart .item .price"  FAIL  5000ms
 
@@ -84,7 +84,7 @@ let%test_unit "each reason says its part" =
   let on = Some (Cond.Text (".x", "wanted")) in
   List.iter
     (fun (reason, cond, part) -> Hunt.Unit.check (Printf.sprintf "%S in the report" part) (contains (render ?cond (diag reason)) part))
-    [ (Diag.No_match, None, "no element matches"); (Hidden_display "none", None, "display:none"); (Hidden_visibility "hidden", None, "visibility:hidden");
+    [ (Diag.No_match "", None, "no element matches"); (Hidden_display "none", None, "display:none"); (Hidden_visibility "hidden", None, "visibility:hidden");
       (Hidden_opacity, None, "opacity:0"); (Zero_size, None, "zero-size"); (Disabled, None, "disabled"); (Covered "<div#banner>", None, "<div#banner>");
       (Not_hit_testable, None, "hit-testable"); (Still_visible, None, "still visible"); (Still_present 4, None, "still match");
       (Wrong_count 5, Some (Cond.Count (".x", 2)), "found 5"); (Text_mismatch "got this", on, "got this");

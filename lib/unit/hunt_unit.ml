@@ -10,6 +10,9 @@ module Budget = Budget
 module Cli = Cli
 module Report = Report
 module Slots = Slots
+module Html = Html
+module Selector = Selector
+module Page = Page
 include Text
 include Check
 include Surroundings

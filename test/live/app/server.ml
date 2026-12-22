@@ -100,6 +100,12 @@ let prices = {|<p id="said">wait</p><script>
   fetch("/prices?day=1").then(async (r) => { document.getElementById("said").textContent = r.status + " " + await r.text(); });
   fetch("https://pay.example/v1", { method: "PUT", body: "x", credentials: "include" }).then(async (r) => { document.title = await r.text(); }, () => { document.title = "unreachable"; });</script>|}
 
+let desk = {|<nav aria-label="Main"><a href="/orders">Orders</a> <a>No link</a></nav>
+<section class=drawer><h2>Cart</h2><button class=pay><img alt="Card" src="data:,"> Pay <span aria-hidden=true>&times;</span></button><button hidden>Off</button></section>
+<dialog open aria-labelledby=t style="position:static"><b id=t>Delete it?</b><input type=submit value="Yes"><input type=submit><button aria-label="Close">x</button></dialog>
+<label for=m>Mail *</label><input id=m type=email><div role=alert>Gone</div><div role=button>Save all</div><a role=button href=/>Save</a>
+<table><caption>Orders</caption><tr><th>Name<th>Sum<tr><td>Ada<td>12</table><fieldset><legend>Size</legend><label><input type=radio name=s> Small</label></fieldset>|}
+
 let tries = Atomic.make 0
 
 let answer (r : Stub.request) =
@@ -121,6 +127,7 @@ let answer (r : Stub.request) =
   | "GET", "/shop" -> html shop
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
   | "GET", "/workshop" -> html workshop
+  | "GET", "/desk" -> html desk
   | "GET", "/fleeing" -> html fleeing
   | "GET", "/idle" -> html idle
   | "GET", "/place" -> html place

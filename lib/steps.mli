@@ -36,6 +36,9 @@ module type PAGE = sig
 
   (** {2 Actions}
 
+      An element is named as a person would name it: ["button=Save"], ["link=Orders"], ["label=Email"], ["text=Sign in"],
+      ["dialog=Cart >> button^=Pay"], or by CSS. {!Hunt_unit.Selector} has the whole language.
+
       Each first waits until its element can be used (it is visible, enabled, at rest, nothing is over it), so nothing is
       needed before it. The mouse and the keyboard are the browser's own, so the page gets the same events as from a
       person. If several elements match, it is the first that can be seen; the report says so.

@@ -1,4 +1,6 @@
 module Text = Hunt_unit.Text
+module Html = Hunt_unit.Html
+module Selector = Hunt_unit.Selector
 
 type response = Http_client.response = { status : int; headers : (string * string) list; body : string }
 type assertion = response -> unit
@@ -47,19 +49,8 @@ let redirect_to target r = status_3xx r; header_contains "Location" target r
 
 let matches found selector = match List.length found with 1 -> Printf.sprintf "1 element matches %S" selector | n -> Printf.sprintf "%d elements match %S" n selector
 
-(* what there is instead: as much of the selector as finds something *)
-let nearest page selector =
-  let rec shorter s =
-    match String.rindex_opt (String.trim s) ' ' with
-    | None -> None
-    | Some i -> ( let s = String.trim (String.sub s 0 i) in match Selector.all page s with [] | (exception Failure _) -> shorter s | found -> Some (s, found))
-  in
-  match shorter selector with
-  | Some (s, found) -> Printf.sprintf "%s is there: %s" s (Html.show (List.hd found))
-  | None -> "the page says: " ^ preview (Html.text page)
-
 let elements selector r = let page = Html.parse r.body in (page, Selector.all page selector)
-let element selector r = match elements selector r with _, e :: _ -> e | page, [] -> fail "nothing matches %S\n%s" selector (nearest page selector)
+let element selector r = match elements selector r with _, e :: _ -> e | page, [] -> fail "nothing matches %S\n%s" selector (Selector.nearest page selector)
 let html_has selector r = ignore (element selector r)
 let html_has_no selector r = match elements selector r with _, [] -> () | _, (e :: _ as l) -> fail "%s: %s" (matches l selector) (Html.show e)
 
@@ -72,7 +63,7 @@ let html_text selector text r =
 let html_count selector n r =
   let page, found = elements selector r in
   let l = List.length found in
-  if l <> n then fail "%s, expected %d\n%s" (matches found selector) n (if l = 0 then nearest page selector else String.concat "\n" (List.map Html.show (List.filteri (fun i _ -> i < 8) found)))
+  if l <> n then fail "%s, expected %d\n%s" (matches found selector) n (if l = 0 then Selector.nearest page selector else String.concat "\n" (List.map Html.show (List.filteri (fun i _ -> i < 8) found)))
 
 let html_attr selector name expected r =
   let e = element selector r in

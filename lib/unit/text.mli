@@ -1,6 +1,5 @@
-(** Reading a response body the way a test does. Available in every caliber: [Hunt.Unit],
-    [Hunt.Http], [Hunt.Live] and [Hunt.System] all include it, so an opened test
-    module has them in scope. *)
+(** Reading a response body the way a test does. [Hunt.Unit], [Hunt.Http],
+    [Hunt.Browser] and [Hunt.System] all include it, so an opened test module has them in scope. *)
 
 (** [contains hay needle] — is [needle] a substring of [hay]? *)
 val contains : string -> string -> bool

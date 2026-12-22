@@ -46,6 +46,13 @@ module Context = struct
     ignore (Cdp.call c.browser "Target.disposeBrowserContext" [ ("browserContextId", c.id) ])
 end
 
+(* page.js, with what the two readers of selectors share *)
+let page_script =
+  let json (x : J.t) = J.to_string x in
+  Printf.sprintf "(%s)(%s,%s);" (String.trim Page_script.source)
+    (json (`Assoc (List.map (fun (role, css) -> (role, `String css)) Hunt_unit.Selector.roles)))
+    (json (`List (List.map (fun r -> `String r) Hunt_unit.Selector.holds_others)))
+
 type t = {
   page : Cdp.t;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
@@ -136,7 +143,7 @@ let reason name (arg : J.t) : Diag.reason =
   let s = Option.value (text_of arg) ~default:"" in
   let n = Option.value (int_of_string_opt s) ~default:0 in
   match name with
-  | "no_match" -> No_match | "in_frame" -> In_frame s | "bad_selector" -> Bad_selector s | "still_enabled" -> Still_enabled | "moving" -> Moving | "out_of_view" -> Out_of_view
+  | "no_match" -> No_match s | "in_frame" -> In_frame s | "bad_selector" -> Bad_selector s | "still_enabled" -> Still_enabled | "moving" -> Moving | "out_of_view" -> Out_of_view
   | "not_focused" -> Not_focused s | "style_mismatch" -> Style_mismatch s
   | "texts_mismatch" -> Texts_mismatch (match arg with `List l -> List.filter_map text_of l | _ -> [])
   | "hidden_display" -> Hidden_display s | "hidden_visibility" -> Hidden_visibility s | "hidden_opacity" -> Hidden_opacity
@@ -542,7 +549,7 @@ and adopt ~headed (home : Context.t) (page : Cdp.t) target =
   let call name args () = ignore (Cdp.call page name args) in
   Eio.Fiber.all
     [ call "Runtime.enable" []; call "Page.enable" []; call "Page.setLifecycleEventsEnabled" [ ("enabled", `Bool true) ];
-      (fun () -> ignore (on_new_document t Page_script.source)); call "Emulation.setFocusEmulationEnabled" [ ("enabled", `Bool true) ];
+      (fun () -> ignore (on_new_document t page_script)); call "Emulation.setFocusEmulationEnabled" [ ("enabled", `Bool true) ];
       (fun () -> resize t ~width:1280 ~height:800); (fun () -> surround t usual) ];
   t
 
@@ -556,7 +563,7 @@ let opening t =
         | `Target target ->
           let page = adopt ~headed:true t.home (Cdp.attach t.home.browser target) target in
           (* its document may be older than that; a second time does nothing *)
-          ignore (ask page (Page_script.source ^ "; true"));
+          ignore (ask page (page_script ^ "true"));
           page
         | `Address url ->
           let page = create ~headed:false t.home in

@@ -91,8 +91,10 @@ of hunt ends up in what you ship.
 Take the first kind that can see the mistake: an inline test takes
 microseconds, a request about a millisecond, a browser test about twenty.
 
-An HTTP test and a browser test name the elements of a page the same way: CSS, `text=Sign in`, `label=Email`,
-`li:has-text("Pears") button`, `li nth=-1`, and `.cart >> text=Remove` for one inside the other.
+All of them name the elements of a page the same way, as a person would: `button=Save`, `link=Orders`, `dialog=Cart` and every other
+role with its name, `label=Email`, `text=Sign in`, `button^=Remove` for how it begins and `text*=total` for a part. Or CSS,
+`li:has-text("Pears") button`, `li nth=-1`, and `dialog=Cart >> button=Pay` for one inside the other. An inline test asks the same of
+HTML that a function returns: `Page.texts "li" (render cart) = [ "Pears"; "Plums" ]`.
 
 Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.

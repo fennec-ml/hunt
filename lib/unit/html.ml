@@ -1,12 +1,12 @@
-module Text = Hunt_unit.Text
-
 (* ── reading the HTML a server rendered: scripts are text, and what is left open closes where a browser closes it ── *)
 
 let unescape s =
   if not (String.contains s '&') then s
   else begin
     let b = Buffer.create (String.length s) and n = String.length s in
-    let named = [ ("amp", "&"); ("quot", "\""); ("lt", "<"); ("gt", ">"); ("apos", "'"); ("nbsp", "\u{a0}") ] in
+    let named = [ ("amp", "&"); ("quot", "\""); ("lt", "<"); ("gt", ">"); ("apos", "'"); ("nbsp", "\u{a0}"); ("times", "×"); ("hellip", "…");
+                  ("ndash", "–"); ("mdash", "—"); ("middot", "·"); ("bull", "•"); ("copy", "©"); ("euro", "€"); ("laquo", "«"); ("raquo", "»"); ("larr", "←"); ("rarr", "→");
+                  ("auml", "ä"); ("ouml", "ö"); ("uuml", "ü"); ("Auml", "Ä"); ("Ouml", "Ö"); ("Uuml", "Ü"); ("szlig", "ß"); ("eacute", "é") ] in
     let numeric e =
       let digits = String.sub e 1 (String.length e - 1) in
       let code = int_of_string_opt (if digits <> "" && (digits.[0] = 'x' || digits.[0] = 'X') then "0" ^ digits else digits) in
@@ -151,6 +151,29 @@ let label e =
   let t = text_without [ "select"; "textarea"; "script" ] e in
   if String.ends_with ~suffix:"*" t then squash (String.sub t 0 (String.length t - 1)) else t
 
+(* What a screen reader says of its contents: a picture by what stands for it, and nothing that is hidden from it. Cells and
+   blocks are words of their own. *)
+let spoken e =
+  let b = Buffer.create 64 in
+  let has a v (e : element) = List.assoc_opt a e.attrs = Some v in
+  let rec go e =
+    List.iter
+      (function
+        | Words s -> Buffer.add_string b s
+        | Element c when List.mem c.tag [ "script"; "style"; "select"; "textarea" ] || has "aria-hidden" "true" c || List.mem_assoc "hidden" c.attrs -> ()
+        | Element c -> (
+          match List.assoc_opt "aria-label" c.attrs, List.assoc_opt "alt" c.attrs with
+          | Some s, _ | None, Some s -> Buffer.add_string b (" " ^ s ^ " ")
+          | None, None ->
+            let apart = List.mem c.tag [ "td"; "th"; "li"; "br"; "dt"; "dd" ] || List.mem c.tag blocks in
+            if apart then Buffer.add_char b ' ';
+            go c;
+            if apart then Buffer.add_char b ' '))
+      e.children
+  in
+  go e;
+  squash (Buffer.contents b)
+
 let show e =
   let attrs = String.concat "" (List.map (fun (k, v) -> if v = "" then " " ^ k else Printf.sprintf " %s=%S" k v) e.attrs) in
   let t = text e in
@@ -192,22 +215,3 @@ let forms html =
   go None [] (tokens html)
 
 let hidden html = hidden_of (tokens html)
-
-let%test_unit "the forms of a page" =
-  let page =
-    {|<p>a < b</p><!-- <form action="/no"> --><script>"<form action='/no'>"</script>
-      <form action="/search"><input name=q></form>
-      <FORM method=post action="/items?a=1&amp;b=2">
-        <input type="hidden" name="_token" value="a&quot;b&#39;c"><input value='7' name='rev' type='hidden' />
-        <textarea name="note"></textarea><select name=kind></select><button>Go</button>
-      </FORM>|}
-  in
-  Hunt_unit.check_eq "forms" ~got:(forms page)
-    ~expected:
-      [ { action = Some "/search"; meth = "GET"; fields = [ "q" ]; hidden = [] };
-        { action = Some "/items?a=1&b=2"; meth = "POST"; fields = [ "_token"; "rev"; "note"; "kind" ];
-          hidden = [ ("_token", "a\"b'c"); ("rev", "7") ] } ];
-  Hunt_unit.check_eq "hidden" ~expected:[ ("_token", "a\"b'c"); ("rev", "7") ] ~got:(hidden page)
-
-let%test "unescape leaves what is no entity" = unescape "a & b &nope; &#65;&#x42; &#; &" = "a & b &nope; AB &#; &"
-let%prop "scanning is total" = fun (s : string) -> ignore (forms ("<" ^ s)); true

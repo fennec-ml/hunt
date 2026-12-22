@@ -106,8 +106,9 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
   let render_compare = render_compare ~c in
   line b ("  " ^ c.sect "what happened");
   (match d.Diag.reason with
-   | Diag.No_match ->
+   | Diag.No_match nearest ->
      line b (Printf.sprintf "      no element matches  %s" sel);
+     if nearest <> "" then line b ("      " ^ nearest);
      probe ()
    | Diag.In_frame s ->
      line b (Printf.sprintf "      no element of the page itself matches  %s" sel);
@@ -234,10 +235,10 @@ let render_page b ~c (d : Diag.t) =
 let render_hint b ~c (d : Diag.t) =
   let say lines = line b ("  " ^ c.sect "hint"); List.iter (fun l -> line b ("      " ^ l)) lines; Buffer.add_char b '\n' in
   match d.Diag.reason with
-  | Diag.No_match ->
+  | Diag.No_match _ ->
     say [ "Nothing matched the selector. Check for a typo, an element that has not"; "rendered yet (did the previous navigation/hydration finish?), or content of a"; "frame: name the frame first, \"iframe >> .button\" (one of another site stays closed)." ]
   | Diag.Bad_selector _ ->
-    say [ "CSS, text=…, label=…, :has-text(\"…\"), nth=0, and a >> b for b inside a." ]
+    say [ "CSS, text=…, button=…, label=…, :has-text(\"…\"), nth=0, and a >> b for b inside a." ]
   | Diag.Hidden_display _ | Diag.Hidden_visibility _ | Diag.Hidden_opacity | Diag.Zero_size ->
     say [ "The element is in the DOM but not shown. A parent may be collapsed, a"; "show/expand interaction may not have happened, or it is mid-transition." ]
   | Diag.Disabled ->
