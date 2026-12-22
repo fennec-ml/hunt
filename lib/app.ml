@@ -30,9 +30,16 @@ let command ?at_time ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints 
 
 (* Where the file system can, a copy shares its content with the original until one of them changes. *)
 let clone from to_ =
-  let cp options = Sys.command (Filename.quote_command "cp" ~stderr:"/dev/null" (options @ [ from ^ "/."; to_ ])) = 0 in
+  let cp options =
+    let log = Leftovers.file "app" ~suffix:".log" in
+    let p = Process.start ~log (("cp" :: options) @ [ from ^ "/."; to_ ]) in
+    while Process.alive p do Ambient.sleep 0.001 done;
+    Leftovers.ended p.pid;
+    Leftovers.remove log;
+    Process.status p = Some (WEXITED 0)
+  in
   let sharing = if Lazy.force Process.macos then [ "-cR" ] else [ "-R"; "--reflink=auto" ] in
-  if not (Eio_unix.run_in_systhread (fun () -> cp sharing || cp [ "-R" ])) then failwith ("cannot copy " ^ from)
+  if not (cp sharing || cp [ "-R" ]) then failwith ("cannot copy " ^ from)
 
 let prepared fill app =
   let folder = Eio.Lazy.from_fun ~cancel:`Protect (fun () ->

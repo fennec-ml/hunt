@@ -2,6 +2,14 @@
 
 First release as a package of its own. hunt was the testing library inside Fennec.
 
-Compared with that library: names (`hunt`, `hunt.ppx`), what a failed condition was given, properties from type definitions, pages
-by selector in HTTP tests, several clients, event streams, real mouse and keyboard, dialogs, tabs, downloads, remembered logins,
-answered requests and a movable clock in the browser, terminals and input in system tests, another time of day for a test or a whole run, and test files side by side in every kind.
+Compared with that library:
+
+- Names: `hunt`, `hunt.ppx`.
+- A failed condition shows what it was given. Properties come from type definitions.
+- Elements by role and name, in the browser, in HTTP tests and in HTML that a function returns.
+- HTTP: several clients, event streams, WebSockets, forms as a browser sends them.
+- Browser: real mouse and keyboard, dialogs, tabs, downloads, a clipboard for each page, remembered logins, answered and held-back
+  requests, pictures. Pages have no internet.
+- Another time of day for a test, a program with its pages, or a whole run.
+- Terminals and input in system tests. An app's data prepared once and copied for each test file.
+- Test files side by side in every kind, and nothing left behind by a run that is killed.
