@@ -29,6 +29,11 @@ let%test "a click, and what it brings about" =
   let w = world (fun w -> w.visible <- [ ".btn" ]; w.on_action <- (fun w -> w.visible <- ".result" :: w.visible)) in
   reason w (fun p -> p |> D.click ".btn" |> D.expect_visible ".result") = None
 
+let%test "more time, from here on" =
+  let w = world (fun w -> w.visible <- [ ".a" ]) in
+  ignore (page w |> D.expect_visible ".a" |> D.wait_up_to 9. |> D.expect_visible ".a" |> D.click ".a");
+  List.rev w.patience = [ 1.; 9.; 9. ]
+
 let%test "type_enter fills, then presses" =
   let w = world (fun w -> w.visible <- [ ".inp" ]) in
   ignore (page w |> D.type_enter ".inp" "milk");

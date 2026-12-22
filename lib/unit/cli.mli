@@ -21,7 +21,11 @@ val usage : string
 (** The options in these arguments, or what is wrong with them. *)
 val parse : string list -> (t, string) result
 
-(** The arguments of this process. *)
+(** What to read instead of this process's arguments: for a program that loads test runners into itself and has a command line
+    of its own. Set it before the first of them runs. *)
+val instead : string list option ref
+
+(** The arguments of this process, or {!instead}. *)
 val command_line : unit -> string list
 
 (** This process's options, parsed once. A wrong command line prints {!usage} and exits 2. *)

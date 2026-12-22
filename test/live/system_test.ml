@@ -1,6 +1,12 @@
 open Hunt.System
 
-let lives pid = match Unix.kill pid 0 with () -> true | exception Unix.Unix_error _ -> false
+(* a container may have no init to collect it: then a killed orphan stays in the table, a zombie *)
+let zombie pid =
+  match In_channel.with_open_bin (Printf.sprintf "/proc/%d/stat" pid) In_channel.input_all with
+  | stat -> contains stat ") Z"
+  | exception Sys_error _ -> false
+
+let lives pid = match Unix.kill pid 0 with () -> not (zombie pid) | exception Unix.Unix_error _ -> false
 
 let%system "a command: its output and how it ended" = fun sb ->
   check "output" (succeed sb [ "sh"; "-c"; "echo out; echo err >&2" ] = "out\nerr\n");

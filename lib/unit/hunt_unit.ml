@@ -78,7 +78,7 @@ module Ppx = struct
     | Some { span; sides } -> (
       let source = match Source.text ~file span with Some s -> s | None -> Printf.sprintf "line %d" (Source.line span) in
       match sides with
-      | None -> "false: " ^ source
+      | None -> if source = "false" then "false" else "false: " ^ source
       | Some (a, b) when Show.is_string a && Show.is_string b && (String.contains (Obj.obj a) '\n' || String.contains (Obj.obj b) '\n') ->
         Printf.sprintf "%s\n- left\n+ right\n%s" source (Diff.render ~expected:(Obj.obj a) ~got:(Obj.obj b) ())
       | Some (a, b) -> Printf.sprintf "%s\nleft:  %s\nright: %s" source (Show.value a) (Show.value b))

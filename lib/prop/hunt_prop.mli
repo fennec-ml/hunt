@@ -18,7 +18,17 @@
 
     Built on QCheck, whose generators and printers these are. *)
 
-module Gen = QCheck2.Gen
+(** QCheck's generators, but for the sizes of [list], [array] and [string]: QCheck's run to 10,000 elements, where nearly all the
+    time of such a property goes. These are mostly short, some long, one in twenty up to a thousand. [list_size] and its like
+    take any size. *)
+module Gen : sig
+  include module type of QCheck2.Gen with type 'a t = 'a QCheck2.Gen.t
+
+  val list : 'a t -> 'a list t
+  val array : 'a t -> 'a array t
+  val string : string t
+end
+
 module Print = QCheck2.Print
 
 (** [forall gen holds] is the property, for a [let%prop] that brings its own generator. [count] values (default 100); without
@@ -35,14 +45,6 @@ val assume : bool -> unit
 (**/**)
 
 (* what let%prop expands to *)
-module Sized : sig
-  include module type of Gen
-
-  val list : 'a Gen.t -> 'a list Gen.t
-  val array : 'a Gen.t -> 'a array Gen.t
-  val string : string Gen.t
-end
-
 val check : name:string -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> unit
 val check_named : name:string -> QCheck2.Test.t -> unit
 val uncurry2 : ('a -> 'b -> 'c) -> 'a * 'b -> 'c

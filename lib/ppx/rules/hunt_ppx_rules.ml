@@ -10,8 +10,8 @@ let extension what expand =
 let registering what ~form expand =
   extension what (fun ~loc payload -> if Strip.dropped () then [] else [ expand ~loc (Case.of_payload ~loc ~what ~form payload) ])
 
-(** [let%test "adds up" = add 1 2 = 3] is a unit test beside the code: a condition that must hold. A failing comparison
-    shows both sides. *)
+(** [let%test "adds up" = add 1 2 = 3] is an inline unit test of a function, a module, a component: a condition
+    that must hold, at the bottom of the file it is about. A failing comparison shows both sides. *)
 let test =
   registering "test" ~form:"<bool>" (fun ~loc case ->
       [%stri let () = Hunt_unit.Ppx.test [%e Case.record case] (fun () -> [%e Condition.watch case.binding.pvb_expr])])
@@ -46,11 +46,11 @@ let golden =
 let scenario what ~form register =
   registering what ~form (fun ~loc case -> [%stri let () = [%e register ~loc] [%e Case.record case] [%e case.binding.pvb_expr]])
 
-(** [let%http "the front page is there" = fun () -> get "/" ~expect:[ status 200 ]] is an HTTP test: real requests to the
-    running server. *)
+(** [let%http "the front page is there" = fun () -> get "/" ~expect:[ status 200 ]] is an HTTP test: requests to the running
+    server, and what its answers must be: status, headers, cookies, JSON, body. *)
 let http = scenario "http" ~form:"fun () -> <checks>" (fun ~loc -> [%expr Hunt.Http.Ppx.suite])
 (** [let%browser "sign in" = fun page -> page |> goto "/login" |> fill "label=Email" "a@b.example"] is a
-    browser test, in a real Chrome. *)
+    browser test: it drives a real Chrome through the running app, page by page: click, type, expect what shows. *)
 let browser = scenario "browser" ~form:"fun page -> <steps>" (fun ~loc -> [%expr Hunt.Browser.Ppx.test])
 (** [let%system "a second start is refused" = fun sandbox -> ...] is a system test: whole programs with their processes,
     files and ports, all cleaned up afterwards. *)

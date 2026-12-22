@@ -62,7 +62,10 @@ let parse args =
   in
   go default args
 
-let command_line () = match Array.to_list Sys.argv with _ :: args -> args | [] -> []
+let instead = ref None
+
+let command_line () =
+  match !instead, Array.to_list Sys.argv with Some args, _ -> args | None, _ :: args -> args | None, [] -> []
 
 let current =
   lazy

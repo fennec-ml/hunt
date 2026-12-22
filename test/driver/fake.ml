@@ -28,6 +28,7 @@ type world = {
   mutable outer : (string * string) list;
   mutable probe : (string * (string * bool) list) list;
   mutable logs : string list;
+  mutable patience : float list;  (* how long each wait was given *)
   mutable size : int * int;
   mutable on_action : world -> unit;
 }
@@ -35,7 +36,7 @@ type world = {
 let world () =
   { url = "/"; visible = []; texts = []; values = []; checked = []; attrs = []; counts = [];
     clicked = []; filled = []; pressed = []; uploaded = []; dragged = []; hidden = []; outer = []; probe = [];
-    logs = []; size = (1280, 800); on_action = (fun _ -> ()) }
+    logs = []; patience = []; size = (1280, 800); on_action = (fun _ -> ()) }
 
 type t = world
 
@@ -89,7 +90,7 @@ let diag w (c : Cond.t) : Diag.t =
   Diag.make ~selector:sel ~matched ~outer_html ~probe ~url:w.url ~ready:"complete" ~logs:w.logs reason
 
 let navigate w ~url ~timeout:_ = w.url <- url; Ok ()
-let wait w c ~timeout:_ = if holds w c then Ok () else Error (diag w c)
+let wait w c ~timeout = w.patience <- timeout :: w.patience; if holds w c then Ok () else Error (diag w c)
 
 let click w ~selector = w.clicked <- selector :: w.clicked; w.on_action w
 let fill w ~selector ~value =

@@ -1,4 +1,4 @@
-(** HTTP tests: requests to a running server, and what must be true of its answers.
+(** Write HTTP tests: requests to a running server, and what must be true of its answers.
 
     {[
       open Hunt.Http

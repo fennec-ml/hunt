@@ -7,8 +7,8 @@ let rec all = function
 (* a generator and a printer for a type, built together *)
 let rec of_type t =
   let loc = t.ptyp_loc in
-  let base name = Some (Ast_builder.Default.evar ~loc ("Hunt_prop.Sized." ^ name), Ast_builder.Default.evar ~loc ("Hunt_prop.Print." ^ name)) in
-  let wrap name a = Option.map (fun (g, p) -> ([%expr [%e Ast_builder.Default.evar ~loc ("Hunt_prop.Sized." ^ name)] [%e g]], [%expr [%e Ast_builder.Default.evar ~loc ("Hunt_prop.Print." ^ name)] [%e p]])) (of_type a) in
+  let base name = Some (Ast_builder.Default.evar ~loc ("Hunt_prop.Gen." ^ name), Ast_builder.Default.evar ~loc ("Hunt_prop.Print." ^ name)) in
+  let wrap name a = Option.map (fun (g, p) -> ([%expr [%e Ast_builder.Default.evar ~loc ("Hunt_prop.Gen." ^ name)] [%e g]], [%expr [%e Ast_builder.Default.evar ~loc ("Hunt_prop.Print." ^ name)] [%e p]])) (of_type a) in
   match t.ptyp_desc with
   | Ptyp_constr ({ txt = Lident (("unit" | "int" | "bool" | "char" | "string" | "float" | "int32" | "int64") as name); _ }, []) -> base name
   | Ptyp_constr ({ txt = Lident (("list" | "array" | "option") as name); _ }, [ a ]) -> wrap name a

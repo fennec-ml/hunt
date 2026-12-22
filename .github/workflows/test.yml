@@ -35,10 +35,6 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: "5.2"
-      - run: opam install . --deps-only --with-test
-        env:
-          OPAMCRITERIA: +removed,+count[version-lag,solution]
-          OPAMFIXUPCRITERIA: +removed,+count[version-lag,solution]
-          OPAMEXTERNALSOLVER: builtin-0install
-          OPAMSOLVERTIMEOUT: 300
+      # exactly the versions hunt.opam names as the lowest
+      - run: opam install $(sed -nE 's/^  "([^"]+)" \{>= "([^"]+)".*/\1.\2/p' hunt.opam | grep -vE '^(ocaml|dune)\.')
       - run: opam exec -- dune build @default @runtest

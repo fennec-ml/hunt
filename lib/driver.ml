@@ -10,6 +10,7 @@ module type PAGE = sig
   val drag : string -> string -> page -> page
   val type_enter : string -> string -> page -> page
   val within : string -> (page -> 'a) -> page -> page
+  val wait_up_to : float -> page -> page
   val wait_visible : string -> page -> page
   val wait_hidden : string -> page -> page
   val expect_visible : string -> page -> page
@@ -150,6 +151,7 @@ module Make (B : Backend.S) = struct
   let within sel f p = ignore (f { p with scope = scoped p sel }); p
 
   (* ---- waits / web-first assertions ---- *)
+  let wait_up_to timeout p = { p with timeout }
   let wait_visible sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "wait_visible %s" (q s)) (Cond.Visible s)
   let wait_hidden sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "wait_hidden %s" (q s)) (Cond.Hidden s)
   let expect_visible = wait_visible

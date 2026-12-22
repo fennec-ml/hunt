@@ -9,11 +9,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 export OCAMLPATH="$root/_build/install/default/lib${OCAMLPATH:+:$OCAMLPATH}" DUNE_CACHE=disabled
 w=$(mktemp -d "${TMPDIR:-/tmp}/hunt-scale.XXXXXX"); trap 'rm -rf "$w"' EXIT; cd "$w"
 echo '(lang dune 3.17)' > dune-project
-backend='(inline_tests)'
-[ -n "${HUNT_BENCH_OLD:-}" ] && backend='(inline_tests (backend hunt.runner))'
 for l in $(seq "$LIBS"); do
   mkdir "l$l"
-  echo "(library (name l$l) $backend (preprocess (pps hunt.ppx)))" > "l$l/dune"
+  echo "(library (name l$l) (inline_tests) (preprocess (pps hunt.ppx)))" > "l$l/dune"
   for m in $(seq "$MODS"); do
     { echo 'let f x = List.init x (fun i -> i * x)'
       for t in $(seq "$TESTS"); do echo "let%test \"case $t of module $m\" = List.length (f $t) = $t"; done

@@ -1,4 +1,4 @@
-(** Tests of whole programs, as a shell script would write them, with types and without its leaks.
+(** Write tests of whole programs, as a shell script would write them, with types and without its leaks.
 
     {[
       open Hunt.System

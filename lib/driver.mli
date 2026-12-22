@@ -72,6 +72,9 @@ module type PAGE = sig
       Each waits, inside the page, until it holds, and fails when the step's time runs out ([--timeout], 5 seconds). So
       a click whose effect takes a moment needs nothing in between, and no test sleeps. *)
 
+  (** The steps after it have this many seconds each: [page |> wait_up_to 20. |> expect_visible ".report"]. *)
+  val wait_up_to : float -> page -> page
+
   val wait_visible : string -> page -> page
   val wait_hidden : string -> page -> page
   val expect_visible : string -> page -> page

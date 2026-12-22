@@ -1,4 +1,4 @@
-(** Browser tests: a real Chrome, driven the way a person uses it.
+(** Write browser tests: a real Chrome, driven the way a person uses it.
 
     {[
       open Hunt.Browser

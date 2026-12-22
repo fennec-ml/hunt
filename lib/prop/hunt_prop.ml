@@ -1,9 +1,8 @@
-module Gen = QCheck2.Gen
 module Print = QCheck2.Print
-(* What let%prop derives from types. QCheck's own lists and strings run to 10,000 elements, which is where nearly all the
-   time of such a property went; mistakes show at a handful, or at a thousand. *)
-module Sized = struct
-  include Gen
+
+(* mistakes show at a handful of elements, or at a thousand *)
+module Gen = struct
+  include QCheck2.Gen
 
   let size = bind (int_range 1 20) (fun k -> int_range 0 (if k <= 10 then 8 else if k < 20 then 60 else 1000))
   let list g = list_size size g
