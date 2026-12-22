@@ -24,7 +24,7 @@ let usage =
   \  --verbose          print passing tests too (HUNT_VERBOSE=1)\n\
   \  --bail             stop at the first failure\n\
   \  --manual           include the tests marked manual\n\
-  \  --jobs N           run up to N tests against a program at a time\n\
+  \  --jobs N           run N test files against a program at a time, not as many as there is room for\n\
   \  --retries N        give a failing browser test N more tries\n\
   \  --timeout S        seconds a browser step may wait (default 5)\n\
   \  --headed           show the browser\n\
