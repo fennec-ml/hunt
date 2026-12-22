@@ -1,0 +1,12 @@
+; hunt against a real site, over real sockets and in a real browser. Browser tests are left out where there is no Chrome.
+
+(library
+ (name live_tests)
+ (libraries hunt)
+ (inline_tests
+  (deps
+   app/server.exe
+   app/secure.exe
+   (glob_files screenshots/*)))
+ (preprocess
+  (pps hunt.ppx)))

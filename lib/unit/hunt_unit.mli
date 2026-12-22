@@ -1,77 +1,89 @@
-(** Inline unit tests — the third hunt layer (alongside Http and Browser).
+(** Inline tests: beside the code they check, run by [dune test], gone from a release build.
 
-    {b With the ppx} ([hunt.ppx]) — the headline form:
     {[
       let%test "addition" = 1 + 1 = 2
-
-      let%test_unit "decode round-trips" =
-        Hunt.Unit.check_eq "decoded" ~expected:"a b" ~got:(percent_decode "a%20b")
+      let%test_unit "decodes" = check_eq "text" ~expected:"a b" ~got:(decode "a%20b")
+      let%golden "a receipt" = Receipt.to_string sample
     ]}
 
-    {b Without the ppx}, register the same tests explicitly:
-    {[
-      let () = Hunt.Unit.test "addition" (fun () -> 1 + 1 = 2)
-      let () = exit (Hunt.Unit.run ())
-    ]}
+    One stanza wires a library: [(inline_tests)] and [(preprocess (pps hunt.ppx))]. A [let%test] that is
+    false quotes its own source and shows both sides of the comparison that failed, so it needs no message. *)
 
-    Tests register as module-init side effects; {!run} executes them, reports via the shared
-    {!Reporter} caps, and returns an exit code. One runner per library, parallelised by dune
-    across libraries. In production builds the ppx {b drops test bodies to [()]}, so there is
-    zero runtime cost — no closures, no strings, no registration calls. *)
+(** {1 Checks, for a [let%test_unit]} *)
 
-(** {2 Registration (called by user code or ppx-generated code)} *)
-
-(** Register a boolean test. Fails if the body returns [false]. *)
-val test : string -> (unit -> bool) -> unit
-
-(** Register a unit test. Fails if the body raises. *)
-val test_unit : string -> (unit -> unit) -> unit
-
-(** Register a boolean test with source location (ppx-generated; prefer {!test} by hand). *)
-val test_loc : ?library:string -> name:string -> file:string -> line:int -> (unit -> bool) -> unit
-
-(** Register a unit test with source location (ppx-generated). *)
-val test_unit_loc : ?library:string -> name:string -> file:string -> line:int -> (unit -> unit) -> unit
-
-(** {2 Assertion helpers (for use inside [test_unit] / [let%test_unit] bodies)} *)
-
-(** [check name cond] — fails with [name] if [cond] is [false]. *)
+(** [check what cond] fails with [what] unless [cond] holds. *)
 val check : string -> bool -> unit
 
-(** [check_eq name ~expected ~got] — fails with an expected/got diff. Both values are
-    converted to strings by the caller (the ppx can insert [string_of_*] or a generic
-    [Printexc.to_string] for polymorphic values). *)
-val check_eq : string -> expected:string -> got:string -> unit
+(** Fails with a diff unless the two are equal. [show] prints a value ({!Show.value} otherwise, which knows
+    shapes but not types); [equal] replaces [(=)]. *)
+val check_eq : ?show:('a -> string) -> ?equal:('a -> 'a -> bool) -> string -> expected:'a -> got:'a -> unit
 
-(** {2 Test helpers} *)
+(** [check_raises what expected f] fails unless [f ()] raises an exception [expected] accepts. *)
+val check_raises : string -> (exn -> bool) -> (unit -> 'a) -> unit
 
-(** [contains html "<h1>"], [count_of], [index_of], [all_after], [url_encode] — reading a rendered
-    page or body the way a test does; see {!Hunt_text}. *)
-include module type of Hunt_text
+(** Fail with this message. *)
+val fail : string -> 'a
 
-(** {2 Execution} *)
+exception Check_failed of string
 
-(** Library owning a Dune-generated inline runner source file. *)
+(** Reading rendered text: {!Text.contains}, {!Text.count_of}, … *)
+include module type of Text
+
+(** {1 Without the ppx} *)
+
+(** Register a test by hand; it fails when it returns [false]. *)
+val test : string -> (unit -> bool) -> unit
+
+(** Register a test that fails when it raises. *)
+val test_unit : string -> (unit -> unit) -> unit
+
+(** {1 Running} *)
+
+(** Run this program's own tests and return its exit code: [0] all passed, [1] something failed, [3] a
+    [--grep] matched nothing.
+
+    A program runs only the tests it registered itself; those of the libraries it links belong to their own
+    runners. [library] makes this the runner of that library; [roots] selects by source folder instead.
+    [promote] says that dune compares the [.corrected] files afterwards. *)
+val run : ?library:string -> ?roots:string list -> ?promote:bool -> ?options:Cli.t -> unit -> int
+
+(** How many tests are registered, everyone's. *)
+val count : unit -> int
+
+(** The library whose dune-generated runner this source file is. *)
 val inline_library : string -> string option
 
-(** Run every registered test. Returns [0] if all passed, [1] otherwise. Filters by
-    [--grep] from [Sys.argv] (substring match on the test name, same semantics as
-    {!Http} and {!Live}).
+(** What an exception means to the reader of a failure. *)
+val describe : exn -> string
 
-    Dune-generated runners pass their owning library: they run the tests its PPX registered, plus
-    unowned ones. A handwritten runner (a [test/] executable) omits [library] and runs ONLY the
-    unowned tests — its own; the inline tests of the libraries it links belong to those libraries'
-    runners, so they never run twice. [roots] selects tests by source path fragment instead.
+(** {1 The parts every kind of test shares} *)
 
-    {b Output}: failures and a one-line summary (count, total ms, the three slowest);
-    [--verbose] or [HUNT_VERBOSE=1] lists every test.
+module Text = Text
+module Env = Env
+module Term = Term
+module Diff = Diff
+module Show = Show
+module Build = Build
+module Source = Source
+module Golden = Golden
+module Budget = Budget
+module Cli = Cli
+module Report = Report
 
-    {b Budgets}: each library-owned inline test (unit caliber) must finish within
-    [HUNT_BUDGET_MS] (default 50 ms) of its OWN time — wall clock minus the time it waited
-    runnable for a CPU other processes held. A test needing more tags its name with a reason:
-    ["… [budget 300ms: a real corpus]"]; unowned tests (a [test/] executable's) are budgeted only
-    by such a tag. A passing test over budget runs once more, alone, and is judged by its faster run. *)
-val run : ?library:string -> ?roots:string list -> unit -> int
+(**/**)
 
-(** How many tests are registered (for diagnostics / dry-run). *)
-val count : unit -> int
+(* how the hunt library joins its tests to this runner: which libraries have some, and a run of them ([None]: nothing to run) *)
+type beyond = { libraries : unit -> string list; run : library:string option -> Cli.t -> int option }
+
+val beyond : beyond ref
+
+(* ppx-generated code only *)
+type case = { library : string; name : string; file : string; line : int; budget : float }
+
+module Ppx : sig
+  val test : case -> (unit -> bool) -> unit
+  val test_unit : case -> (unit -> unit) -> unit
+  val golden : case -> Source.span -> string option -> (unit -> string) -> unit
+  val leaf : Source.span -> bool -> bool
+  val compare : Source.span -> ('a -> 'b -> bool) -> 'a -> 'b -> bool
+end

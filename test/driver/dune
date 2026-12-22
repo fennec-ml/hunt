@@ -1,0 +1,8 @@
+; The steps of a browser test and their failure reports, over a page that is a record.
+
+(library
+ (name driver_tests)
+ (libraries hunt)
+ (inline_tests)
+ (preprocess
+  (pps hunt.ppx)))

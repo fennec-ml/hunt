@@ -1,0 +1,27 @@
+; What a run prints when tests fail: failures.exe fails on purpose, and output.expected is every word of it, times aside.
+
+(executable
+ (name failures)
+ (libraries hunt)
+ (preprocess
+  (pps hunt.ppx)))
+
+(rule
+ (with-stdout-to
+  output.txt
+  (setenv
+   NO_COLOR
+   1
+   (setenv
+    HUNT_RERUN
+    failures.exe
+    (pipe-stdout
+     (with-accepted-exit-codes
+      1
+      (run ./failures.exe))
+     (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ in [0-9.]+ s/ in _ s/; s/slowest .*/slowest _/"))))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff output.expected output.txt)))

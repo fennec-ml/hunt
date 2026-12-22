@@ -1,12 +1,21 @@
-; The standalone test ppx — for libraries that DON'T use the fur/MLX ppx. Registers the
-; shared rules from hunt.ppx.rules. Libraries that use (pps fennec.fur.ppx) get
-; the same rules for free (the fur ppx also registers them), so they don't list this.
+; hunt.ppx: what a project lists in (pps ...). It is its own inline-tests backend, so a library needs no
+; more than (inline_tests) beside it.
+;
+; dune tells it through the inline_tests cookie whether this build keeps tests: a release build does not, and
+; every test is dropped before the compiler sees it.
 
 (library
  (name hunt_ppx)
  (public_name hunt.ppx)
- (kind ppx_rewriter)
- ; the code it generates calls Hunt_unit: a library using this ppx gets the runtime without
- ; listing it (a release build strips every call, so nothing of it runs in production)
+ (synopsis "let%test and its siblings")
+ (kind
+  (ppx_rewriter
+   (cookies
+    (inline_tests %{inline_tests}))))
  (ppx_runtime_libraries hunt.unit)
- (libraries hunt_ppx_rules ppxlib))
+ (libraries hunt_ppx_rules)
+ (inline_tests.backend
+  (runner_libraries hunt.unit)
+  (generate_runner
+   (echo
+    "let () = exit (Hunt_unit.run ?library:(Hunt_unit.inline_library __FILE__) ~promote:true ())"))))

@@ -1,7 +1,9 @@
 /* How long this process's threads have waited, RUNNABLE, for a CPU — in nanoseconds: time other
    processes took the CPUs, which a test's budget must not count. 0 where the system does not say.
-   (Upstreamed from lfm's vendored hunt.) Returns an OCaml int: 63 bits of nanoseconds is ~146 years. */
+   Returns an OCaml int: 63 bits of nanoseconds is ~146 years. */
 #include <caml/mlvalues.h>
+#include <caml/alloc.h>
+#include <caml/custom.h>
 #include <caml/memory.h>
 #include <caml/signals.h>
 #include <stdint.h>
@@ -13,7 +15,7 @@
 #include <sys/resource.h>
 
 /* The rest of the runtime's system needs, here rather than via [Unix]: the runtime is linked into
-   browser bundles (fur's core keeps inline tests), and the Unix module's initialisation (exception
+   browser bundles (a library that keeps inline tests may ship to one), and the Unix module's initialisation (exception
    registration + its printer, which keeps all of Printf alive) is paid by every bundle that links
    it. Each has a JS twin (hunt_unit_stubs.js); a browser never runs a test. */
 
@@ -37,6 +39,16 @@ value hunt_cpu_ns(value unit) {
 value hunt_isatty_stdout(value unit) {
   (void)unit;
   return Val_bool(isatty(1));
+}
+
+value hunt_getpid(value unit) {
+  (void)unit;
+  return Val_long(getpid());
+}
+
+/* the identifier of a custom block (_j is int64, _i int32, _n nativeint), for the value printer */
+value hunt_custom_id(value v) {
+  return caml_copy_string(Custom_ops_val(v)->identifier);
 }
 
 value hunt_setenv(value k, value v) {

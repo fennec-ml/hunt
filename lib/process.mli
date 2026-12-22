@@ -1,0 +1,31 @@
+(** Programs a test starts: each in a session of its own, its output in a file (so no pipe can fill up and
+    block it), and everything it started gone when the test is, even if the runner is interrupted. *)
+
+type t = { pid : int; argv : string list; log : string; mutable status : Unix.process_status option }
+
+(** Start a command. [env] goes over the inherited environment; stdout and stderr go to [log]. Raises
+    [Failure] when it cannot be started. *)
+val start : ?env:(string * string) list -> ?cwd:string -> log:string -> string list -> t
+
+(** How it ended; [None] while it runs. *)
+val status : t -> Unix.process_status option
+
+val alive : t -> bool
+
+(** What it printed so far. *)
+val output : t -> string
+
+(** Signal the program itself. *)
+val signal : t -> int -> unit
+
+(** Ask the whole session to end, then make it. [sleep] waits without blocking other tests. *)
+val stop : ?grace:float -> sleep:(float -> unit) -> t -> unit
+
+(** Make the whole session end, now. *)
+val kill : t -> unit
+
+(** The end of a long text. *)
+val tail : ?max:int -> string -> string
+
+(** Remove a file or a whole folder; it may be gone already. *)
+val remove : string -> unit

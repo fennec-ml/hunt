@@ -1,0 +1,51 @@
+open Hunt.System
+
+let lives pid = match Unix.kill pid 0 with () -> true | exception Unix.Unix_error _ -> false
+
+let%system "a command: its output and how it ended" = fun sb ->
+  check "output" (succeed sb [ "sh"; "-c"; "echo out; echo err >&2" ] = "out\nerr\n");
+  check "status" ((run_cmd sb [ "sh"; "-c"; "exit 3" ]).status = Unix.WEXITED 3);
+  check "environment" (succeed sb ~env:[ ("DEN", "sand") ] [ "sh"; "-c"; "echo $DEN" ] = "sand\n");
+  check "a failure names the command and its end"
+    (match succeed sb [ "sh"; "-c"; "echo why; exit 1" ] with _ -> false | exception Failure m -> contains m "exit code 1");
+  check "no such program" (match run_cmd sb [ "no-such-program" ] with _ -> false | exception Failure m -> contains m "no-such-program")
+
+let%system "files" = fun sb ->
+  write sb "a/b/c.txt" "one";
+  with_edit sb "a/b/c.txt" String.uppercase_ascii (fun () -> check "edited" (read sb "a/b/c.txt" = "ONE"));
+  check "put back" (read sb "a/b/c.txt" = "one");
+  rm sb "a";
+  check "gone" (not (exists sb "a/b/c.txt"))
+
+let%system "a program that runs" = fun sb ->
+  let p = spawn sb [ "sh"; "-c"; "echo up; while true; do sleep 1; done" ] in
+  wait_output p "up";
+  check "alive" (alive p);
+  check "a wait that runs out" (match wait_output p ~timeout:0.1 "never" with () -> false | exception Timeout m -> contains m "never");
+  stop p;
+  check "ended" (not (alive p))
+
+let%system "what it started ends with it" = fun sb ->
+  let p = spawn sb [ "sh"; "-c"; "sleep 300 & echo $! > child; echo up; wait" ] in
+  wait_output p "up";
+  let child = int_of_string (String.trim (read sb "child")) in
+  check "alive" (lives child);
+  stop p;
+  wait_until ~timeout:2. (fun () -> not (lives child))
+
+let%system "a server's life" = fun sb ->
+  let port = free_port sb in
+  let server = spawn sb [ "app/server.exe"; string_of_int port ] in
+  wait_ready server ~port ();
+  let r = request port "/json" in
+  check "answers" (r.status = 200 && json_field r "items.0.name" = Some "pear");
+  signal server Sys.sigkill;
+  check "killed" (wait_exit server () = Unix.WSIGNALED Sys.sigkill);
+  wait_until (fun () -> not (port_open port))
+
+let%system "a server that dies is not waited for" = fun sb ->
+  let port = free_port sb in
+  let p = spawn sb [ "sh"; "-c"; "echo cannot open the database; exit 2" ] in
+  check "says why" (match wait_ready p ~port () with () -> false | exception e -> contains (Printexc.to_string e) "cannot open the database")
+
+let%system_manual "runs only when asked" = fun _ -> failwith "nobody asked"

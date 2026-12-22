@@ -1,198 +1,100 @@
-(* The test REPORTER: one place that turns run events into terminal output, tuned to where
-   it is running and airtight under concurrency.
+module Term = Hunt_unit.Term
+module Report = Hunt_unit.Report
 
-   Two faces, chosen automatically:
-   - a fancy interactive terminal (a TTY) gets colour, unicode glyphs, and a single live
-     status line that updates in place as tests finish;
-   - a "dumb" sink (a CI log, a pipe, a file, TERM=dumb) gets plain ASCII, no colour, and NO
-     cursor control at all — every event on its own line, in finish order, so log scrapers
-     and humans both read it cleanly.
-
-   Capability detection honours the cross-ecosystem conventions: NO_COLOR, FORCE_COLOR /
-   CLICOLOR_FORCE, TERM=dumb, isatty, LANG/LC_* (for unicode), and COLUMNS (for width).
-
-   Concurrency is the tricky part: with jobs > 1, several fibers finish at unpredictable
-   times. EVERY write goes through one mutex and is assembled as a single atomic chunk
-   (erase the status line, print the permanent content, redraw the status line), so two
-   tests can never interleave a half-line, and the in-place status never corrupts the
-   scrollback. Cursor control is emitted ONLY to a real TTY — never into a pipe or CI log. *)
-
-type outcome = Passed | Failed_assert | Errored | Timed_out
-type result = { name : string; outcome : outcome; ms : float; failure : Failure.t option }
-type summary = { results : result list; passed : int; failed : int }
-
-let label = function Passed -> "ok" | Failed_assert -> "FAIL" | Errored -> "ERROR" | Timed_out -> "TIMEOUT"
-
-(* -------------------------------------------------------------- capabilities ------- *)
-type caps = { color : bool; unicode : bool; status : bool; width : int }
-
-let getenv k = match Sys.getenv_opt k with Some "" | None -> None | s -> s
-let truthy = function Some v -> v <> "0" && String.lowercase_ascii v <> "false" | None -> false
-let lc_contains hay needle =
-  let hay = String.lowercase_ascii hay and n = String.length needle in
-  let hl = String.length hay in
-  let rec go i = i + n <= hl && (String.sub hay i n = needle || go (i + 1)) in
-  n = 0 || go 0
-
-let detect_caps () : caps =
-  let isatty = try Unix.isatty Unix.stdout with _ -> false in
-  let term = Option.value ~default:"" (getenv "TERM") in
-  let dumb = term = "dumb" in
-  let color =
-    if getenv "NO_COLOR" <> None then false
-    else if truthy (getenv "FORCE_COLOR") || truthy (getenv "CLICOLOR_FORCE") then true
-    else isatty && not dumb && term <> ""
-  in
-  let unicode =
-    if truthy (getenv "HUNT_ASCII") then false
-    else if dumb then false
-    else
-      let loc =
-        Option.value ~default:"" (getenv "LC_ALL")
-        ^ Option.value ~default:"" (getenv "LC_CTYPE")
-        ^ Option.value ~default:"" (getenv "LANG")
-      in
-      lc_contains loc "utf"
-  in
-  let status = isatty && not dumb in
-  let width =
-    match Option.bind (getenv "COLUMNS") int_of_string_opt with
-    | Some n when n >= 40 -> min n 200
-    | _ -> 80
-  in
-  { color; unicode; status; width }
-
-type style = Auto | Plain | Pretty
-
-(* -------------------------------------------------------------- the reporter ------- *)
 type t = {
-  caps : caps;
-  emit : string -> unit;      (* writes a chunk verbatim; MUST NOT yield (so output is atomic) *)
-  mutex : Mutex.t;
-  mutable total : int;
-  mutable done_ : int;
+  emit : string -> unit;
+  started : float;
   mutable passed : int;
-  mutable failed : int;
-  mutable in_flight : string list; (* names currently running, in start order *)
-  mutable status_drawn : bool;     (* an un-terminated status line is on screen *)
-  mutable running : bool;          (* between run_started and run_finished *)
-  mutable spin : int;
-  mutable t0 : float;
+  mutable failed : (string * string) list; (* name, how to run it again *)
+  mutable skipped : int;
+  mutable running : string list;
+  mutable drawn : bool;
 }
 
-let create ?(style = Auto) ?caps ?emit () : t =
-  let caps = match caps with Some c -> c | None -> detect_caps () in
-  let caps =
-    match style with
-    | Plain -> { caps with color = false; unicode = false; status = false }
-    | Pretty -> { caps with color = true; unicode = true }
-    | Auto -> caps
+(* A scenario's lines. Where several run at once they are kept back and printed together. *)
+type section = { r : t; kept : Buffer.t option }
+
+let create ?(emit = Term.out) () =
+  { emit; started = Unix.gettimeofday (); passed = 0; failed = []; skipped = 0; running = []; drawn = false }
+
+let clip n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 3)) ^ "..."
+
+(* One string per write: the status line erased, the text, the status line again. Nothing in between yields, so
+   concurrent scenarios cannot tear each other's lines. Cursor control goes to a terminal only. *)
+let commit r text =
+  let caps = Term.caps () in
+  let erase = if r.drawn then "\r\027[2K" else "" in
+  let status =
+    if caps.status && r.running <> [] then
+      Term.paint Dim
+        (clip (caps.width - 1)
+           (Printf.sprintf "  %d passed%s  %s" r.passed
+              (match List.length r.failed with 0 -> "" | n -> Printf.sprintf ", %d failed" n)
+              (String.concat ", " (List.rev r.running))))
+    else ""
   in
-  let emit = match emit with Some e -> e | None -> fun s -> print_string s; flush stdout in
-  { caps; emit; mutex = Mutex.create (); total = 0; done_ = 0; passed = 0; failed = 0;
-    in_flight = []; status_drawn = false; running = false; spin = 0; t0 = 0.0 }
+  r.drawn <- status <> "";
+  if erase ^ text ^ status <> "" then r.emit (erase ^ text ^ status)
 
-(* ---- small text helpers ---- *)
-let sgr on code s = if on then "\027[" ^ code ^ "m" ^ s ^ "\027[0m" else s
-let truncate_vis w s = if String.length s <= w then s else String.sub s 0 (max 0 (w - 1)) ^ "."
+let print s text = match s.kept with Some b -> Buffer.add_string b text | None -> commit s.r text
 
-let spinner t =
-  (* a unicode braille spinner where the terminal can show it, plain ASCII otherwise *)
-  let frames =
-    if t.caps.unicode then
-      [| "\xe2\xa0\x8b"; "\xe2\xa0\x99"; "\xe2\xa0\xb9"; "\xe2\xa0\xb8"; "\xe2\xa0\xbc";
-         "\xe2\xa0\xb4"; "\xe2\xa0\xa6"; "\xe2\xa0\xa7"; "\xe2\xa0\x87"; "\xe2\xa0\x8f" |]
-    else [| "|"; "/"; "-"; "\\" |]
-  in
-  frames.(t.spin mod Array.length frames)
+let section r ~together name f =
+  let s = { r; kept = (if together then Some (Buffer.create 256) else None) } in
+  r.running <- name :: r.running;
+  commit r "";
+  Fun.protect
+    ~finally:(fun () ->
+      r.running <- (let rec drop = function x :: rest when x = name -> rest | x :: rest -> x :: drop rest | [] -> [] in drop r.running);
+      commit r (match s.kept with Some b -> Buffer.contents b | None -> ""))
+    (fun () -> f s)
 
-let status_text t =
-  let counts = Printf.sprintf "%d/%d  %d ok  %d failed" t.done_ t.total t.passed t.failed in
-  let running = match t.in_flight with [] -> "" | xs -> "  ::  " ^ String.concat ", " xs in
-  let s = Printf.sprintf "%s  %s%s" (spinner t) counts running in
-  sgr t.caps.color "2" (truncate_vis (t.caps.width - 1) s)
+let heading s ?(note = "") text = print s (Printf.sprintf "\n%s%s\n" (Term.paint Bold text) (if note = "" then "" else "  " ^ Term.paint Dim note))
+let note s text = print s (Term.indent (Term.paint Dim text))
 
-(* The single serialization point. Under the lock: erase the live status line (if any),
-   write [perm] (the permanent content, already newline-terminated), then redraw the status
-   line if we are mid-run on a TTY. Assembled into ONE string and emitted once, so nothing
-   can interleave. *)
-let commit t (perm : Buffer.t -> unit) =
-  Mutex.lock t.mutex;
-  Fun.protect ~finally:(fun () -> Mutex.unlock t.mutex) (fun () ->
-      let b = Buffer.create 256 in
-      if t.status_drawn then (Buffer.add_string b "\r\027[2K"; t.status_drawn <- false);
-      perm b;
-      if t.caps.status && t.running && t.total > 0 then begin
-        t.spin <- t.spin + 1;
-        Buffer.add_string b (status_text t);
-        t.status_drawn <- true
-      end;
-      t.emit (Buffer.contents b))
+let quote s = "'" ^ String.concat "'\\''" (String.split_on_char '\'' s) ^ "'"
 
-(* ---- events ---- *)
-let run_started t ~total ~jobs ~grep ?(note = "") () =
-  t.total <- total;
-  t.running <- true;
-  t.t0 <- (try Unix.gettimeofday () with _ -> 0.0);
-  commit t (fun b ->
-      let conc = if jobs <= 1 then "1 at a time" else Printf.sprintf "up to %d at a time" jobs in
-      let grep = match grep with Some g -> Printf.sprintf " [grep %S]" g | None -> "" in
-      let note = if note = "" then "" else " " ^ note in
-      Buffer.add_string b
-        (Printf.sprintf "%s %d test(s)%s, %s%s\n" (sgr t.caps.color "1" "running") total note conc grep))
+(* the runner as dune keeps it: what ran may have been a copy in a sandbox, gone by now *)
+let program () =
+  let name = Filename.basename Sys.executable_name and folder = Filename.basename (Filename.dirname Sys.executable_name) in
+  match Hunt_unit.Build.kept_dir () with
+  | Some dir when Filename.check_suffix folder ".inline-tests" -> String.concat "/" [ dir; folder; name ]
+  | Some dir when Filename.is_relative Sys.executable_name -> dir ^ "/" ^ name
+  | _ -> Sys.executable_name
 
-let test_started t name =
-  commit t (fun _ -> t.in_flight <- t.in_flight @ [ name ])
+let rerun name = Printf.sprintf "%s --grep %s" (Option.value (Hunt_unit.Env.get "HUNT_RERUN") ~default:(program ())) (quote name)
 
-let result_line t (r : result) =
-  let ms = Printf.sprintf "(%.0f ms)" r.ms in
-  if t.caps.color || t.caps.unicode then begin
-    let g, code =
-      match r.outcome with
-      | Passed -> ((if t.caps.unicode then "\xe2\x9c\x93" else "ok"), "32")
-      | Failed_assert -> ((if t.caps.unicode then "\xe2\x9c\x97" else "FAIL"), "1;31")
-      | Errored -> ((if t.caps.unicode then "\xe2\x80\xbc" else "ERROR"), "1;31")
-      | Timed_out -> ((if t.caps.unicode then "\xe2\x8f\xb1" else "TIME"), "1;33")
-    in
-    let name = truncate_vis (max 16 (t.caps.width - 18)) r.name in
-    Printf.sprintf "  %s %s  %s\n" (sgr t.caps.color code g) name (sgr t.caps.color "2" ms)
-  end
-  else Printf.sprintf "  %-7s %s  %s\n" (label r.outcome) r.name ms
+let case s ~tier ?grep ~(case : Hunt_unit.case) ~ms outcome =
+  let grep = Option.value grep ~default:case.name in
+  Report.add { tier; name = case.name; file = case.file; line = case.line; ms; outcome };
+  let at = if case.file = "" then "" else Printf.sprintf "%s:%d" case.file case.line in
+  match outcome with
+  | Passed ->
+    s.r.passed <- s.r.passed + 1;
+    print s (Term.verdict_line ~ok:true case.name ms)
+  | Skipped _ -> ()
+  | Failed detail ->
+    s.r.failed <- (case.name, rerun grep) :: s.r.failed;
+    print s (Term.verdict_line ~ok:false ~at case.name ms ^ Term.indent detail)
 
-let test_finished t (r : result) =
-  commit t (fun b ->
-      t.done_ <- t.done_ + 1;
-      (match r.outcome with Passed -> t.passed <- t.passed + 1 | _ -> t.failed <- t.failed + 1);
-      t.in_flight <- List.filter (fun n -> n <> r.name) t.in_flight;
-      Buffer.add_string b (result_line t r);
-      match r.failure with
-      | Some f when r.outcome <> Passed ->
-        Buffer.add_string b (Failure.render ~color:t.caps.color f);
-        Buffer.add_char b '\n' (* breathing room before the next result line *)
-      | _ -> ())
+let skip r cases =
+  List.iter
+    (fun (tier, (c : Hunt_unit.case)) ->
+      r.skipped <- r.skipped + 1;
+      Report.add { tier; name = c.name; file = c.file; line = c.line; ms = 0.; outcome = Skipped "manual" })
+    cases
 
-let run_finished t (s : summary) =
-  let elapsed = match t.t0 with 0.0 -> 0.0 | t0 -> (try Unix.gettimeofday () -. t0 with _ -> 0.0) in
-  t.running <- false;
-  commit t (fun b ->
-      (* a compact index of failures at the very bottom — so even after a long stream you
-         see what failed and how to re-run each, without scrolling back up *)
-      let fails = List.filter (fun r -> r.outcome <> Passed) s.results in
-      if fails <> [] then begin
-        Buffer.add_char b '\n';
-        Buffer.add_string b (sgr t.caps.color "1;31" (Printf.sprintf "failures (%d):" (List.length fails)));
-        Buffer.add_char b '\n';
-        List.iter
-          (fun r ->
-            let mark = if t.caps.unicode then "\xe2\x9c\x97" else "-" in
-            Buffer.add_string b (Printf.sprintf "  %s %s\n" (sgr t.caps.color "31" mark) r.name);
-            match r.failure with
-            | Some f -> Buffer.add_string b (Printf.sprintf "      rerun: %s\n" (sgr t.caps.color "1" f.Failure.rerun))
-            | None -> ())
-          fails
-      end;
-      let ok = s.failed = 0 in
-      let head = if ok then sgr t.caps.color "1;32" "PASS" else sgr t.caps.color "1;31" "FAIL" in
-      let secs = if elapsed > 0.0 then Printf.sprintf " in %.1fs" elapsed else "" in
-      Buffer.add_string b
-        (Printf.sprintf "\n%s  %d passed, %d failed (of %d)%s\n" head s.passed s.failed (List.length s.results) secs))
+let failed r = r.failed <> []
+
+let finish r =
+  let seconds = Unix.gettimeofday () -. r.started in
+  let took = if seconds < 1. then Printf.sprintf "%.0f ms" (seconds *. 1000.) else Printf.sprintf "%.1f s" seconds in
+  let skipped = if r.skipped = 0 then "" else Term.paint Dim (Printf.sprintf " · %d manual, not run (--manual)" r.skipped) in
+  match List.rev r.failed with
+  | [] -> commit r (Printf.sprintf "\n  %s%s\n" (Term.paint Green (Printf.sprintf "%d passed in %s" r.passed took)) skipped)
+  | failed ->
+    let line (name, again) = Printf.sprintf "  %s  %s\n     %s\n" (Term.paint Red (Term.glyph ~unicode:"✗" ~ascii:"FAIL")) name (Term.paint Dim again) in
+    commit r
+      (Printf.sprintf "\n  %s%s\n%s"
+         (Term.paint Red (Printf.sprintf "%d of %d failed in %s" (List.length failed) (List.length failed + r.passed) took))
+         skipped
+         (String.concat "" (List.map line failed)))

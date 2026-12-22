@@ -1,0 +1,52 @@
+  FAIL  both sides of a comparison (_ms) (test/output/failures.ml:4)
+     List.length ada.roles + 1 = 3
+     left:  2
+     right: 3
+  FAIL  the part of && that is false (_ms) (test/output/failures.ml:5)
+     false: List.mem "admin" ada.roles
+  FAIL  a side that raises (_ms) (test/output/failures.ml:6)
+     Not_found
+  FAIL  a diff (_ms) (test/output/failures.ml:7)
+     page
+     - expected
+     + got
+       <ul>
+       <li>one
+     - <li>two
+     + <li>2
+       </ul>
+  FAIL  an assertion (_ms) (test/output/failures.ml:8)
+     File "test/output/failures.ml", line 8, characters 31-37: Assertion failed
+  FAIL  the smallest value that breaks it (_ms) (test/output/failures.ml:9)
+     false for
+     [0; 0; 0]
+     (made smaller in _ steps)
+  FAIL  a golden that changed (_ms) (test/output/failures.ml:10)
+     expected: "editor"
+     got:      "author"
+     accept: HUNT_UPDATE=1
+  FAIL  too slow [budget _ms: it is a test of slowness] (_ms) (test/output/failures.ml:11)
+     over its time budget: _ms > _ms, twice. Make it fast, or give it its own with a reason: "... [budget <n>ms: <why>]"
+
+  7 of 8 tests failed, 1 golden to accept in _ms · slowest _
+  FAIL  a program that fails (_ms) (test/output/failures.ml:13)
+     wait_until's condition: not within 0.2 s
+     output of sh -c echo opening the database; echo no such table:
+     opening the database
+     no such table
+  FAIL  a command that fails (_ms) (test/output/failures.ml:17)
+     sh -c echo no such file; exit 2: exit code 2
+     output of sh -c echo no such file; exit 2:
+     no such file
+
+no app
+  FAIL  no app (_ms) (test/output/failures.ml:18)
+     no app to send / to. Name one with Hunt.app (Hunt.App.command ...), or set HUNT_URL
+
+  3 of 3 failed in _ms
+  FAIL  a program that fails
+     failures.exe --grep 'a program that fails'
+  FAIL  a command that fails
+     failures.exe --grep 'a command that fails'
+  FAIL  no app
+     failures.exe --grep 'no app'

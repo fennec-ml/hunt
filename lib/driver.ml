@@ -1,11 +1,42 @@
-(* The page DSL + test runner, over a page {!Backend.S}. Instantiated with the real CDP
-   backend for live runs ([Live]) and with an in-memory fake for unit tests.
-
-   Every step is [page -> page] for piping, and every step RECORDS itself into the page's
-   trace (label, ok/fail, duration). When a step's condition can't be met, the step is
-   marked failed with its {!Backend.Diag} and the pipe short-circuits; the runner turns the
-   trace + diagnostic into a {!Failure} report (which test, which step, what the page looked
-   like, why it matters, how to re-run). So a failure explains itself completely. *)
+(* what [Make]'s signature in the interface says *)
+module type PAGE = sig
+  type page
+  val goto : ?host:string -> ?endpoint:string -> string -> page -> page
+  val another : ?name:string -> page -> page
+  val click : string -> page -> page
+  val fill : string -> string -> page -> page
+  val press : string -> string -> page -> page
+  val upload : string -> filename:string -> ?content_type:string -> string -> page -> page
+  val drag : string -> string -> page -> page
+  val type_enter : string -> string -> page -> page
+  val within : string -> (page -> 'a) -> page -> page
+  val wait_visible : string -> page -> page
+  val wait_hidden : string -> page -> page
+  val expect_visible : string -> page -> page
+  val expect_hidden : string -> page -> page
+  val expect_present : string -> page -> page
+  val expect_detached : string -> page -> page
+  val expect_text : string -> string -> page -> page
+  val expect_value : string -> string -> page -> page
+  val expect_checked : string -> page -> page
+  val expect_unchecked : string -> page -> page
+  val expect_attr : string -> string -> string -> page -> page
+  val expect_count : string -> int -> page -> page
+  val expect_url : string -> page -> page
+  val expect_js : ?descr:string -> string -> page -> page
+  val wait_for : ?descr:string -> string -> page -> page
+  val read_text : string -> page -> string
+  val read_count : string -> page -> int
+  val read_value : string -> page -> string option
+  val read_attr : string -> string -> page -> string option
+  val read_url : page -> string
+  val expect_no_errors : page -> page
+  val expect_screenshot : ?selector:string -> ?tolerance:float -> string -> page -> page
+  val resize : int -> int -> page -> page
+  val at_time : string -> page -> page
+  val eval : string -> page -> page
+  val eval_get : string -> page -> string
+end
 
 module Make (B : Backend.S) = struct
   module Cond = Backend.Cond
@@ -48,31 +79,14 @@ module Make (B : Backend.S) = struct
 
   (* ---- navigation ---- *)
 
-  (* swap the hostname in a [scheme://host[:port][/…]] URL, keeping scheme + port — the browser twin of the
-     http cut's [~host] (virtual-host testing). *.localhost resolves to loopback in Chrome and Paw matches
-     the Host minus its port, so a host-routed app's second endpoint is reachable without hand-splicing. *)
-  let with_host base host =
-    let sep = "://" in
-    let n = String.length base and sn = String.length sep in
-    let rec find i = if i + sn > n then -1 else if String.sub base i sn = sep then i else find (i + 1) in
-    match find 0 with
-    | -1 -> base
-    | i ->
-      let auth = i + sn in
-      let rec host_end j = if j >= n then j else match base.[j] with ':' | '/' -> j | _ -> host_end (j + 1) in
-      let he = host_end auth in
-      String.sub base 0 auth ^ host ^ String.sub base he (n - he)
+  (* another name for the same server: the hostname in the address, the port kept *)
+  let with_host base host = let u = Url.parse base in Url.origin { u with host } ^ u.path
 
-  (* [~endpoint] targets an app endpoint BY NAME — its own forced port, resolved from the harness's
-     endpoint map (so no virtual-host splicing, no Host header). [~host] rewrites the hostname of
-     whatever base is in play. They compose (endpoint picks the server, host rewrites its authority)
-     but are normally used alone. An unknown [~endpoint] fails the step with the known names, rather
-     than navigating somewhere confusing. *)
   let another ?(name = "page 2") p =
     let made = ref None in
     let p' = { p with who = name; scope = "" } in
     ignore
-      (record p' ~label:"another page (a second, isolated user)" (fun () ->
+      (record p' ~label:"another page" (fun () ->
            match B.sibling p.backend with
            | b -> made := Some b; Ok ()
            | exception e -> Error (Diag.make (Diag.Backend_error (Printexc.to_string e)))));
@@ -81,15 +95,19 @@ module Make (B : Backend.S) = struct
   let goto ?host ?endpoint path p =
     (* resolve the base: [~endpoint] names a target port (via the shared resolver, which owns the
        unknown-name diagnostic); else the page's base_url. [~host] then rewrites its hostname. *)
-    match (match endpoint with None -> Ok p.base_url | Some name -> Test_proto.resolve_endpoint p.endpoints name) with
+    match (match endpoint with None -> Ok p.base_url | Some name -> App.endpoint p.endpoints name) with
     | Error msg ->
       record p ~label:(Printf.sprintf "goto ~endpoint:%s %s" (q (Option.value endpoint ~default:"")) (q path))
         (fun () -> Error (Diag.make (Diag.Backend_error msg)))
     | Ok eb ->
       let base = match host with None -> eb | Some h -> with_host eb h in
-      let url = if String.length path > 0 && path.[0] = '/' then base ^ path else path in
+      let relative = String.length path > 0 && path.[0] = '/' in
+      let url = if relative then base ^ path else path in
       let shown = match (endpoint, host) with Some e, _ -> "@" ^ e ^ path | None, Some h -> h ^ path | None, None -> path in
-      record p ~label:(Printf.sprintf "goto %s" (q shown)) (fun () -> B.navigate p.backend ~url ~timeout:p.timeout)
+      record p ~label:(Printf.sprintf "goto %s" (q shown)) (fun () ->
+          if relative && base = "" then
+            Error (Diag.make (Diag.Nav_error (Printf.sprintf "no app to open it on: give the runner one, Hunt.main ~app:(Hunt.App.command ...) (), or set %s" App.env_url)))
+          else B.navigate p.backend ~url ~timeout:p.timeout)
 
   (* ---- actions: wait for the precondition, then act (both inside one trace step) ---- *)
   let click sel p =
@@ -158,138 +176,27 @@ module Make (B : Backend.S) = struct
   let read_attr sel name p = B.read_attr p.backend ~selector:(scoped p sel) ~name
   let read_url p = B.current_url p.backend
 
+  let expect_no_errors p = wait_cond p ~label:"expect_no_errors" Cond.No_errors
+
+  (* ---- pictures ---- *)
+  let resize width height p = record p ~label:(Printf.sprintf "resize %d %d" width height) (fun () -> B.resize p.backend ~width ~height; Ok ())
+  let at_time time p = record p ~label:(Printf.sprintf "at_time %s" (q time)) (fun () -> B.at_time p.backend time)
+
+  let expect_screenshot ?selector ?(tolerance = 0.) name p =
+    let selector = match selector, p.scope with None, "" -> None | None, scope -> Some scope | Some s, _ -> Some (scoped p s) in
+    record p ~label:(Printf.sprintf "expect_screenshot %s" (q name)) (fun () ->
+        let ready = match selector with None -> Ok () | Some s -> B.wait p.backend (Cond.Visible s) ~timeout:p.timeout in
+        Result.bind ready (fun () ->
+            Picture.judge ~name ~tolerance ~take:(fun () -> B.picture p.backend ~selector ~timeout:p.timeout) ~differ:(B.picture_difference p.backend)
+            |> Result.map_error (fun m -> Diag.make ~selector (Diag.Picture m))))
+
   (* ---- escape hatches (best-effort; for assertions on JS use expect_js) ---- *)
   let eval js p = ignore (B.eval p.backend js); p
   let eval_get js p = B.eval p.backend js
 
-  (* ===================================================================== runner ==== *)
-  type test = { name : string; file : string; body : page -> unit }
+  let page ~backend ~now ?(base_url = "") ?(endpoints = []) ~timeout () =
+    { backend; now; base_url; endpoints; scope = ""; who = ""; timeout; trace = ref [] }
 
-  let registry : test list ref = ref []
-  let test name body = registry := { name; file = ""; body } :: !registry
-  let test_loc ~name ~file body = registry := { name; file; body } :: !registry  (* ppx (let%browser) *)
-  let registered () = List.rev !registry
-
-  (* the runner's result/outcome/summary types live in {!Reporter} (they don't depend on the
-     backend), re-exported here so callers keep using [D.result], [D.Failed_assert], etc. *)
-  type outcome = Reporter.outcome = Passed | Failed_assert | Errored | Timed_out
-  type result = Reporter.result = { name : string; outcome : outcome; ms : float; failure : Failure.t option }
-  type report = Reporter.summary = { results : result list; passed : int; failed : int }
-
-  type config = {
-    jobs : int; retries : int; bail : bool; grep : string option;
-    only_file : string option;  (* run only tests registered from this source file (basename match) *)
-    base_url : string; endpoints : (string * string) list; step_timeout : float; test_timeout : float;
-    screenshot_dir : string option;  (* Some dir → write <dir>/<test>.png on failure; None → off *)
-  }
-  let default_config =
-    { jobs = 1; retries = 0; bail = false; grep = None; only_file = None; base_url = ""; endpoints = []; step_timeout = 5.0;
-      test_timeout = 30.0; screenshot_dir = None }
-
-  (* how to re-run just this test, copy-pasteable. Prefix from HUNT_RERUN (wrappers set
-     it, e.g. "sh examples/site/test/browser/run.sh") else the executable name; the test name is
-     single-quote-escaped so spaces/specials survive a shell. *)
-  let shell_quote s = "'" ^ String.concat "'\\''" (String.split_on_char '\'' s) ^ "'"
-  let rerun_for name =
-    let prefix = match Sys.getenv_opt "HUNT_RERUN" with Some p when p <> "" -> p | _ -> Filename.basename Sys.executable_name in
-    Printf.sprintf "%s --grep %s" prefix (shell_quote name)
-
-  (* one attempt: returns (failure kind option, trace). [provision] only has to run the body
-     with a fresh backend and clean up — the outcome is captured in a ref, so [provision]
-     stays the natural [(backend -> unit) -> unit] rather than threading our result type. *)
-  let run_once ~clock ~config ~provision t : Failure.kind option * Failure.step list * string option =
-    let trace = ref [] and kind = ref None and shot = ref None in
-    provision (fun backend ->
-        let page =
-          { backend; now = (fun () -> Eio.Time.now clock); base_url = config.base_url; endpoints = config.endpoints;
-            scope = ""; who = ""; timeout = config.step_timeout; trace }
-        in
-        (try
-           match Eio.Time.with_timeout clock config.test_timeout (fun () -> t.body page; Ok ()) with
-           | Ok () -> ()
-           | Error `Timeout -> kind := Some (Failure.Timed_out config.test_timeout)
-         with
-         | Step_failed -> kind := Some Failure.Assertion
-         | e -> kind := Some (Failure.Errored (Printexc.to_string e)));
-        (* capture the screenshot HERE — inside the provision callback, while the backend is
-           still alive (the switch tears it down on return). Only on failure + when enabled. *)
-        if !kind <> None && config.screenshot_dir <> None then shot := B.screenshot backend);
-    (!kind, List.rev !trace, !shot)
-
-  let outcome_of_kind = function
-    | Failure.Assertion -> Failed_assert
-    | Failure.Errored _ -> Errored
-    | Failure.Timed_out _ -> Timed_out
-
-  (* write a captured PNG to <dir>/<sanitized test name>.png; return the path (best-effort). *)
-  let write_screenshot dir name png =
-    try
-      (try Unix.mkdir dir 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-      let safe = String.map (fun ch -> match ch with 'A'..'Z' | 'a'..'z' | '0'..'9' | '-' | '_' -> ch | _ -> '_') name in
-      let path = Filename.concat dir (safe ^ ".png") in
-      Out_channel.with_open_bin path (fun oc -> Out_channel.output_string oc png);
-      Some path
-    with _ -> None
-
-  let run_test ?reporter ~clock ~config ~provision (t : test) : result =
-    (match reporter with Some rep -> Reporter.test_started rep t.name | None -> ());
-    let t0 = Eio.Time.now clock in
-    let rec attempt n =
-      match run_once ~clock ~config ~provision t with
-      | None, _, _ -> (None, [], None)
-      | (Some _ as k), trace, shot -> if n < config.retries then attempt (n + 1) else (k, trace, shot)
-    in
-    let kind, trace, shot = attempt 0 in
-    let ms = (Eio.Time.now clock -. t0) *. 1000.0 in
-    let outcome, failure =
-      match kind with
-      | None -> (Passed, None)
-      | Some k ->
-        let screenshot = match config.screenshot_dir, shot with
-          | Some dir, Some png -> write_screenshot dir t.name png
-          | _ -> None
-        in
-        (outcome_of_kind k, Some { Failure.test = t.name; trace; kind = k; rerun = rerun_for t.name; screenshot })
-    in
-    let r = { name = t.name; outcome; ms; failure } in
-    (match reporter with Some rep -> Reporter.test_finished rep r | None -> ());
-    r
-
-  let select config tests =
-    let by_file =
-      match config.only_file with
-      | None -> tests
-      | Some f -> List.filter (fun (t : test) -> t.file <> "" && Cdp.contains t.file f) tests
-    in
-    match config.grep with None -> by_file | Some g -> List.filter (fun (t : test) -> Cdp.contains t.name g) by_file
-
-  let run ?reporter ~clock ~config ~provision tests : report =
-    let tests = select config tests in
-    let results =
-      if config.bail then begin
-        let rec go = function
-          | [] -> []
-          | t :: rest ->
-            let r = run_test ?reporter ~clock ~config ~provision t in
-            if r.outcome = Passed then r :: go rest else [ r ]
-        in
-        go tests
-      end
-      else begin
-        let arr = Array.of_list tests in
-        let out = Array.make (Array.length arr) None in
-        let sem = Eio.Semaphore.make (max 1 config.jobs) in
-        Eio.Fiber.all
-          (Array.to_list
-             (Array.mapi
-                (fun i t () ->
-                  Eio.Semaphore.acquire sem;
-                  Fun.protect ~finally:(fun () -> Eio.Semaphore.release sem)
-                    (fun () -> out.(i) <- Some (run_test ?reporter ~clock ~config ~provision t)))
-                arr));
-        Array.to_list out |> List.filter_map Fun.id
-      end
-    in
-    let passed = List.length (List.filter (fun r -> r.outcome = Passed) results) in
-    { results; passed; failed = List.length results - passed }
+  let backend p = p.backend
+  let trace p = List.rev !(p.trace)
 end

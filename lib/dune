@@ -1,64 +1,41 @@
-; hunt — the testing package. The fennec hunts for bugs. Four independent layers, one
-; ladder — from inline assertions next to the code up to a real browser:
+; hunt: every kind of test in one library. An executable that uses it links it; a server never does, since a project's
+; tests are its only dependents.
 ;
-;   Inline tests (Hunt.Unit + Prop, via hunt.ppx + .runner): let%test unit
-;     assertions and let%prop type-derived property tests IN the source file, run by dune's
-;     inline_tests. For localized logic — the default caliber.
-;
-;   Http tests (Hunt.Http): a typed HTTP/1.1 client + deterministic assertions over
-;     any URL (http or https — TLS via tls-eio, accept-any-cert for self-signed/staging).
-;     hunt/check blocks, get/post/…, status/body/header/json/cookie assertions.
-;     For "does my API return 401?" and "does host routing work?"
-;
-;   Browser tests (Hunt.Live + Run): a real Chrome over CDP — hand-written WebSocket
-;     + DevTools Protocol, an auto-waiting page DSL, rich failure diagnostics.
-;     For "does the counter hydrate?" and "does the page render correctly?"
-;
-;   System tests (Hunt.System): a typed vocabulary for what shell scripts do — spawn,
-;     watch output, poke files, probe ports — deadline-bounded waits, process-group teardown.
-;     For "does the dev server free its port when killed?"
-;
-; One package, four independent layers — import what you need. Its OWN opam package
-; (hunt), so production servers depending on `fennec` never link it.
-;
-; The Browser DSL is written against an abstract page BACKEND, so the DSL/runner are
-; unit-tested against an in-memory fake; only the thin Cdp backend touches a real browser.
+; The C stub starts a program in a session of its own. page.js is what a browser test runs inside the page.
 
 (library
  (name hunt)
  (public_name hunt)
+ (synopsis "Tests of every kind: unit, property, HTTP, browser, system")
  (libraries
+  base64
+  domain-name
   eio
   eio.unix
   eio_main
-  unix
-  yojson
-  base64
-  re
-  re.pcre
-  tls-eio
-  tls
-  x509
-  domain-name
-  mirage-crypto-rng.unix
+  hunt.prop
   hunt.unit
-  hunt.prop)
- (private_modules
-  cdp
-  cdp_backend
-  chrome
-  conformance
-  util
-  http_client
-  target)
- (inline_tests
-  (backend hunt.runner))
+  mirage-crypto-rng.unix
+  re
+  threads.posix
+  tls
+  tls-eio
+  unix
+  yojson)
+ (foreign_stubs
+  (language c)
+  (names hunt_stubs))
+ (inline_tests)
  (preprocess
-  (pps hunt.ppx))
- (modes byte native))
+  (pps hunt.ppx)))
 
-; the package landing page for odoc (`dune build @doc`)
-
-(documentation
- (package hunt)
- (mld_files index))
+(rule
+ (targets page_script.ml)
+ (deps page.js)
+ (action
+  (with-stdout-to
+   %{targets}
+   (progn
+    (echo "let source = {js|")
+    (cat %{deps})
+    (echo "|js}\n")))))

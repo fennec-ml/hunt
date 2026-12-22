@@ -1,12 +1,3 @@
-(* A test failure as DATA, plus a pure renderer that turns it into a beautiful, actionable
-   ASCII report. Kept entirely free of I/O and of the backend functor, so the rendering of
-   every failure mode can be unit-tested by constructing values directly.
-
-   The design goal: a human or LLM reading ONE failure report knows exactly which step in
-   which named test failed, what the page actually looked like at that instant, why it
-   matters, what to check, and how to re-run just that test — without opening the test file
-   or doing another slow browser run. *)
-
 module Cond = Backend.Cond
 module Diag = Backend.Diag
 
@@ -24,18 +15,17 @@ type kind =
   | Timed_out of float (* the test exceeded its wall-clock budget (seconds) *)
 
 type t = {
-  test : string;             (* the test name (also the --grep key) *)
   trace : step list;         (* executed steps, in order *)
   kind : kind;
-  rerun : string;            (* a copy-pasteable command to re-run just this test *)
   screenshot : string option;(* path to a PNG captured at the moment of failure, if enabled *)
 }
 
 (* ---------------------------------------------------------------- small helpers ---- *)
 let line b s = Buffer.add_string b s; Buffer.add_char b '\n'
 let truncate n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 1)) ^ "..."
-let pad_right n s = if String.length s >= n then s else s ^ String.make (n - String.length s) ' '
-let pad_left n s = if String.length s >= n then s else String.make (n - String.length s) ' ' ^ s
+let width s = String.fold_left (fun n c -> if Char.code c land 0xC0 = 0x80 then n else n + 1) 0 s
+let pad_right n s = s ^ String.make (max 0 (n - width s)) ' '
+let pad_left n s = String.make (max 0 (n - width s)) ' ' ^ s
 let oneline s = String.map (fun c -> if c = '\n' || c = '\t' || c = '\r' then ' ' else c) s
 let q s = "\"" ^ s ^ "\""
 
@@ -55,14 +45,13 @@ type palette = {
   good : string -> string;    (* expected values / matched parts — green *)
   ok : string -> string;      (* the 'ok' status of a passed step — dim green *)
   sect : string -> string;    (* section headers — bold cyan *)
-  strong : string -> string;  (* test name, rerun command — bold *)
 }
 
-let plain = let id s = s in { bad = id; warn = id; good = id; ok = id; sect = id; strong = id }
+let plain = let id s = s in { bad = id; warn = id; good = id; ok = id; sect = id }
 let sgr code s = "\027[" ^ code ^ "m" ^ s ^ "\027[0m"
 let ansi =
   { bad = sgr "1;31"; warn = sgr "1;33"; good = sgr "32"; ok = sgr "2;32";
-    sect = sgr "1;36"; strong = sgr "1" }
+    sect = sgr "1;36" }
 
 (* ---------------------------------------------------------------- sections --------- *)
 
@@ -183,6 +172,8 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
    | Diag.Nav_error e -> line b (Printf.sprintf "      navigation failed:  %s" e)
    | Diag.Nav_timeout -> line b "      navigation did not reach its 'load' event in time"
    | Diag.Backend_error m -> line b (Printf.sprintf "      a browser/protocol error occurred:  %s" (truncate 160 (oneline m)))
+   | Diag.Logged -> line b "      the page logged errors or warnings (below)"
+   | Diag.Picture m -> List.iter (fun l -> line b ("      " ^ l)) (String.split_on_char '\n' m)
    | Diag.Unknown s -> line b (Printf.sprintf "      %s" (if s = "" then "the condition was not met" else s)));
   Buffer.add_char b '\n'
 
@@ -240,30 +231,19 @@ let render_hint b ~c (d : Diag.t) =
     say [ "The browser could not load the URL — the server may be down or unreachable,"; "the URL may be wrong, or a network error occurred." ]
   | Diag.Nav_timeout ->
     say [ "The page started loading but never fired 'load' — the server may be slow, or a"; "resource (script/stylesheet/XHR) hung. Check the server and the network." ]
-  | Diag.Backend_error _ | Diag.Unknown _ -> ()
+  | Diag.Logged | Diag.Picture _ | Diag.Backend_error _ | Diag.Unknown _ -> ()
 
-let render_rerun b ~c rerun = line b ("  " ^ c.sect "rerun"); line b ("      " ^ c.strong rerun)
-let render_screenshot b ~c = function
-  | None -> ()
-  | Some path -> line b ("  " ^ c.sect "screenshot"); line b ("      " ^ path)
-
-(* the full report for a failed test. [color] adds ANSI styling to a few key tokens; with
-   it off (the default) the output is byte-for-byte the plain report. *)
+(* the report of a failed test, under its name *)
 let render ?(color = false) (f : t) : string =
   let c = if color then ansi else plain in
   let b = Buffer.create 1024 in
-  Buffer.add_char b '\n';
   (match f.kind with
-   | Assertion -> line b (c.bad "FAIL" ^ "  " ^ c.strong f.test)
-   | Errored e -> line b (c.bad "ERROR" ^ "  " ^ c.strong f.test); line b (Printf.sprintf "       the test raised: %s" (truncate 200 (oneline e)))
-   | Timed_out secs -> line b (c.warn "TIMEOUT" ^ "  " ^ c.strong f.test); line b (Printf.sprintf "         exceeded the per-test budget of %.1fs" secs));
-  Buffer.add_char b '\n';
+   | Assertion -> ()
+   | Errored e -> List.iter (line b) (String.split_on_char '\n' e); Buffer.add_char b '\n'
+   | Timed_out secs -> line b (c.warn "timed out" ^ Printf.sprintf ": over its budget of %.0f s" secs); Buffer.add_char b '\n');
   render_trace b ~c f.trace;
-  (* the failed step's condition + diagnostic (assertion failures only) *)
   (match List.rev f.trace with
    | { status = Failed (cond, d); _ } :: _ -> render_what b ~c cond d; render_page b ~c d; render_hint b ~c d
    | _ -> ());
-  render_rerun b ~c f.rerun;
-  render_screenshot b ~c f.screenshot;
-  Buffer.contents b
-
+  Option.iter (fun path -> line b ("  " ^ c.sect "screenshot"); line b ("      " ^ path)) f.screenshot;
+  String.trim (Buffer.contents b) |> fun s -> if f.kind = Assertion then "  " ^ s else s

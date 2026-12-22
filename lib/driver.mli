@@ -1,78 +1,30 @@
-(** The page DSL + test runner, parameterised over a {!Backend.S}.
+(** The steps of a browser test, over any {!Backend.S}: the real browser, or a fake one in hunt's own tests.
 
-    {!Make} instantiates the DSL against any backend; {!Live} is the ready-to-use
-    instantiation against a real browser. Every step has shape [page -> page] so tests read
-    as a pipe, and every step records itself into the page's trace (label, ok/fail,
-    duration). When a step's condition can't be met within the timeout the step is marked
-    failed with its {!Backend.Diag.t} and the pipe short-circuits ({!exception:S.Step_failed});
-    the runner turns the trace + diagnostic into a {!Failure.t}. So a failure explains itself
-    completely — which test, which step, what the page looked like, and how to re-run.
+    Every step takes the page and returns it, waits for what it needs, and notes itself in the page's trace, so a failure
+    can say what was done and which step it was. *)
 
-    In practice you don't instantiate {!Make} yourself: open the ready-made {!Hunt.Live}
-    (it is [Make] over the CDP backend) and write a [let%browser] that pipes a [page]:
-    {[
-      open Hunt.Live
-
-      let%browser "counter increments" = fun page ->
-        page
-        |> goto "/"
-        |> click ".cbtn.inc"
-        |> expect_text ".count" "1"
-        |> ignore
-    ]} *)
-
-(** Instantiate the DSL + runner for a backend. The result is the page DSL and the test
-    runner specialised to [B]. *)
-module Make (B : Backend.S) : sig
-  (** The backend this DSL drives. *)
-  type backend = B.t
-
-  (** The pipeline context, threaded through every step. You receive one inside a test body
-      and pipe it onward; the fields are internal plumbing (the timeout and base URL aside)
-      — construct one yourself only when driving the runner by hand. *)
-  type page = {
-    backend : backend;
-    now : unit -> float;            (** clock for per-step timing in the trace *)
-    base_url : string;              (** prepended to a leading-['/'] path in {!goto} *)
-    endpoints : (string * string) list; (** name→url of the app's forced endpoint ports, for [goto ~endpoint] *)
-    scope : string;                 (** selector prefix from enclosing {!within} blocks *)
-    who : string;                   (** the user this page is, in a multi-page test ({!another}); "" = the first *)
-    timeout : float;                (** per-step wait budget, seconds *)
-    trace : Failure.step list ref;  (** executed steps, most-recent first *)
-  }
-
-  (** Raised internally by a failed step to short-circuit the pipe; the runner catches it.
-      A test body normally never sees it. *)
-  exception Step_failed
+module type PAGE = sig
+  type page
 
   (** {2 Navigation} *)
 
-  (** Go to a path (a leading ['/'] is resolved against {!page.base_url}) or an absolute URL, and wait for
+  (** Go to a path (a leading ['/'] goes to the app) or an absolute URL, and wait for
       the load event.
 
-      [~endpoint] targets an app endpoint BY NAME — its own forced port, resolved from the harness's
-      endpoint map ({!page.endpoints}) — so a multi-endpoint app's other surface is one call away with
-      no virtual host and no Host header: [goto ~endpoint:"desk" "/new"]. An unknown name fails the step
-      (listing the known ones). Available when run under [fennec test]; empty otherwise.
-
-      [~host] instead retargets a leading-['/'] path at a different virtual host — it swaps the hostname
-      in the base (keeping scheme + port), the browser twin of the http cut's [~host]:
-      [goto ~host:"admin.localhost" "/login"]. The two compose (endpoint picks the server, host rewrites
-      its authority) but are normally used alone. *)
+      [endpoint] names another address of an app that has several, see {!App.command}: [goto ~endpoint:"admin" "/login"].
+      [host] keeps the address and changes the name in it, for a server that serves several names:
+      [goto ~host:"admin.localhost" "/login"]. *)
   val goto : ?host:string -> ?endpoint:string -> string -> page -> page
 
-  (** A second, fully ISOLATED page for the same test — another user: its own browser context
-      (cookies, storage, socket), the same target and timeout, torn down with the test. It shares
-      the test's trace, so a failure report shows both users' steps interleaved in order — each of
-      this page's steps labelled with [~name] (default ["page 2"]). The two-user proof a realtime app
-      needs:
+  (** A second page that shares nothing with the first, cookies included: another user. Its steps appear in the same
+      report, under its name.
       {[
-        let%browser "a message from one fox appears for the other" = fun fennec ->
-          let vulpes = another ~name:"vulpes" fennec in
-          fennec |> goto "/" |> hydrated |> sign_up "fennec";
-          vulpes |> goto "/" |> hydrated |> sign_up "vulpes";
-          fennec |> type_enter ".composer input" "yip!" |> ignore;
-          vulpes |> expect_text ".feed" "yip!" |> ignore
+        let%browser "a message from one appears for the other" = fun ada ->
+          let bob = another ~name:"bob" ada in
+          ada |> goto "/room" |> ignore;
+          bob |> goto "/room" |> ignore;
+          ada |> type_enter ".composer input" "hello" |> ignore;
+          bob |> expect_text ".feed" "hello" |> ignore
       ]} *)
   val another : ?name:string -> page -> page
 
@@ -100,8 +52,7 @@ module Make (B : Backend.S) : sig
 
   (** Drag and drop in a browser test: [drag source target] picks up the element at [source] and drops
       it on [target] — the HTML drag-and-drop events a user's drag fires ([dragstart], [dragenter],
-      [dragover], [drop], [dragend]) sharing one [DataTransfer], so what the page puts in on dragstart
-      ({!Fur.set_drag_data}) is what its drop handler reads. Waits for the source to be actionable and
+      [dragover], [drop], [dragend]) sharing one [DataTransfer], so what the page puts in on pickup is what its drop handler reads. Waits for the source to be actionable and
       the target to be visible.
       {[ page |> drag "[data-card=dig]" "[data-column=done]" |> expect_text "[data-column=done]" "Dig" ]} *)
   val drag : string -> string -> page -> page
@@ -115,12 +66,10 @@ module Make (B : Backend.S) : sig
       returns the original page — so a block of steps can be scoped to a region. *)
   val within : string -> (page -> 'a) -> page -> page
 
-  (** {2 Waits / web-first assertions} — block until the condition holds or the step times
-      out (then the step fails). [expect_*] and [wait_*] are the same primitive. Because they auto-wait,
-      a [click] that triggers a signal write followed by [expect_text] always sees the SETTLED DOM: Fur
-      flushes reactive re-renders on a microtask and the web-first assertion polls right past it, so a
-      browser test never sleeps or manually flushes. (Only a RAW [expect_js] / eval read taken in the
-      very same tick as a write can catch pre-flush state — use an [expect_*] there, not a bare read.) *)
+  (** {2 What must become true}
+
+      Each waits, inside the page, until it holds, and fails when the step's time runs out ([--timeout], 5 seconds). So
+      a click whose effect takes a moment needs nothing in between, and no test sleeps. *)
 
   val wait_visible : string -> page -> page
   val wait_hidden : string -> page -> page
@@ -172,6 +121,25 @@ module Make (B : Backend.S) : sig
 
   val read_url : page -> string
 
+  (** The page logged no error or warning and threw nothing so far. *)
+  val expect_no_errors : page -> page
+
+  (** {2 Pictures} *)
+
+  (** [expect_screenshot "home"] compares the page, or the element at [selector], with [screenshots/home.<system>.png] next
+      to the test; systems draw text differently, so each has its own. The picture is taken once the page stands still,
+      with animations and the text cursor off. [HUNT_UPDATE=1] accepts what it sees; a failure says where the new picture
+      and the difference are. [tolerance] is the share of pixels that may differ (default 0; differences too slight to see
+      never count). *)
+  val expect_screenshot : ?selector:string -> ?tolerance:float -> string -> page -> page
+
+  (** The size of the window (1280 by 800 at first). *)
+  val resize : int -> int -> page -> page
+
+  (** Stop the page's clock at this time, for everything opened from here on:
+      [page |> at_time "2026-01-02T09:00:00Z" |> goto "/calendar"]. *)
+  val at_time : string -> page -> page
+
   (** {2 Escape hatches} — run arbitrary JS (awaiting promises). For an assertion on JS use
       {!expect_js}; these are best-effort. *)
 
@@ -180,65 +148,20 @@ module Make (B : Backend.S) : sig
 
   (** run JS and return its value as a string *)
   val eval_get : string -> page -> string
+end
 
-  (** {2 The runner} *)
+module Make (B : Backend.S) : sig
+  include PAGE
 
-  (** A registered test: a name, the source file it came from (for [--only-file]; ["" ] if
-      registered by hand), and a body that drives a page. *)
-  type test = { name : string; file : string; body : page -> unit }
+    (** What the steps drive. *)
+    val page :
+      backend:B.t -> now:(unit -> float) -> ?base_url:string -> ?endpoints:(string * string) list -> timeout:float -> unit -> page
 
-  (** Register a test (it runs when the suite runs). Prefer [let%browser]; this is the no-ppx form. *)
-  val test : string -> (page -> unit) -> unit
+    val backend : page -> B.t
 
-  (** ppx-generated registration (with the source file, for [--only-file]); prefer {!test} by hand. *)
-  val test_loc : name:string -> file:string -> (page -> unit) -> unit
+    (** The steps so far, in order. *)
+    val trace : page -> Failure.step list
 
-  (** All registered tests, in registration order. *)
-  val registered : unit -> test list
-
-  (** The outcome of a single test. Equal to {!Reporter.outcome}. *)
-  type outcome = Reporter.outcome = Passed | Failed_assert | Errored | Timed_out
-
-  (** A finished test's result. Equal to {!Reporter.result}. *)
-  type result = Reporter.result = { name : string; outcome : outcome; ms : float; failure : Failure.t option }
-
-  (** The whole run's tally. Equal to {!Reporter.summary}. *)
-  type report = Reporter.summary = { results : result list; passed : int; failed : int }
-
-  (** Runner configuration. *)
-  type config = {
-    jobs : int;            (** max tests in flight at once (ignored when [bail]) *)
-    retries : int;         (** re-run a failing test up to this many times *)
-    bail : bool;           (** stop the whole run on the first failure *)
-    grep : string option;  (** run only tests whose name contains this substring *)
-    only_file : string option;  (** run only tests registered from this source file (basename match) *)
-    base_url : string;     (** {!page.base_url} for every test *)
-    endpoints : (string * string) list; (** {!page.endpoints} for every test — name→url endpoint map *)
-    step_timeout : float;  (** per-step wait budget, seconds *)
-    test_timeout : float;  (** per-test wall-clock budget, seconds *)
-    screenshot_dir : string option;  (** [Some dir] → write [<dir>/<test>.png] on failure; [None] → off *)
-  }
-
-  (** [jobs=1, retries=0, bail=false, grep=None, only_file=None, base_url="", endpoints=[],
-      step_timeout=5, test_timeout=30, screenshot_dir=None]. *)
-  val default_config : config
-
-  (** Filter tests by [config.only_file] then [config.grep] (identity when both are [None]). *)
-  val select : config -> test list -> test list
-
-  (** Run [tests] and return the tally. [provision backend_k] must call [backend_k] with a
-      fresh, isolated backend and clean it up afterwards (e.g. a browser context per test);
-      [clock] drives timeouts and timing; [reporter], if given, receives live events. *)
-  val run :
-    ?reporter:Reporter.t ->
-    clock:_ Eio.Time.clock ->
-    config:config ->
-    provision:((backend -> unit) -> unit) ->
-    test list ->
-    report
-
-  (** The copy-pasteable command to re-run one test by name: the prefix is [HUNT_RERUN]
-      if set (a wrapper script exports it), else the executable's basename, followed by
-      [--grep <name>] with the name shell-quoted. *)
-  val rerun_for : string -> string
+    (** A step's condition did not hold; its trace has the reason. *)
+    exception Step_failed
 end

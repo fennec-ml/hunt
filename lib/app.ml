@@ -1,0 +1,102 @@
+type ready = Listening | Answers of string | Prints of string
+
+type t =
+  | Running of { url : string; endpoints : (string * string) list }
+  | Command of {
+      argv : int -> string list;
+      env : int -> (string * string) list;
+      cwd : string option;
+      ready : ready;
+      endpoints : int -> (string * string) list;
+      https : bool;
+      timeout : float;
+    }
+
+type instance = { url : Url.t; endpoints : (string * string) list; process : Process.t option }
+
+let at ?(endpoints = []) url = Running { url; endpoints }
+
+let command ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =
+  Command { argv; env; cwd; ready; endpoints; https; timeout }
+
+(* ── the contract with a harness ── *)
+
+let env_url = "HUNT_URL"
+let env_endpoints = "HUNT_ENDPOINTS"
+let encode_endpoints pairs = String.concat " " (List.map (fun (name, url) -> name ^ "=" ^ url) pairs)
+
+let decode_endpoints s =
+  List.filter_map
+    (fun word -> Option.map (fun i -> (String.sub word 0 i, String.sub word (i + 1) (String.length word - i - 1))) (String.index_opt word '='))
+    (String.split_on_char ' ' s)
+
+let from_environment () =
+  Option.map
+    (fun url -> at url ~endpoints:(match Hunt_unit.Env.get env_endpoints with Some s -> decode_endpoints s | None -> []))
+    (Hunt_unit.Env.get env_url)
+
+let endpoint known name =
+  match List.assoc_opt name known with
+  | Some url -> Ok url
+  | None ->
+    let names = match known with [] -> "this app declares none" | _ -> "known: " ^ String.concat ", " (List.map fst known) in
+    Error (Printf.sprintf "no endpoint %S (%s)" name names)
+
+(* ── starting one ── *)
+
+let answers net (u : Url.t) path =
+  match Http_client.request ~net u ~meth:"GET" ~path () with
+  | r -> r.status < 500
+  | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+  | exception _ -> false
+
+let wait_ready ~net ~timeout ~process (u : Url.t) ready =
+  let deadline = Unix.gettimeofday () +. timeout in
+  let evidence () = match process with Some p -> "\n" ^ Process.tail (Process.output p) | None -> "" in
+  let is_ready () =
+    match ready, process with
+    | Prints s, Some p -> Hunt_unit.Text.contains (Process.output p) s
+    | Answers path, _ -> answers net u path
+    | (Listening | Prints _), _ -> Http_client.reachable ~net u
+  in
+  let rec wait pause =
+    if is_ready () then ()
+    else if match process with Some p -> not (Process.alive p) | None -> false then
+      failwith (Printf.sprintf "the app ended before it was ready%s" (evidence ()))
+    else if Unix.gettimeofday () > deadline then failwith (Printf.sprintf "nothing ready at %s after %.0f s%s" (Url.origin u) timeout (evidence ()))
+    else begin
+      Ambient.sleep pause;
+      wait (Float.min 0.05 (pause *. 1.5))
+    end
+  in
+  wait 0.002
+
+let with_instance ?(timeout = 30.) app f =
+  Ambient.run @@ fun env ->
+  let net = Eio.Stdenv.net env in
+  match app with
+  | Running { url; endpoints } ->
+    let url = Url.parse url in
+    wait_ready ~net ~timeout ~process:None url Listening;
+    f { url; endpoints; process = None }
+  | Command { argv; env; cwd; ready; endpoints; https; timeout } ->
+    let port = Ambient.free_port () in
+    let log = Filename.temp_file "hunt-app-" ".log" in
+    let process = Process.start ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
+    Fun.protect
+      ~finally:(fun () -> Process.kill process; try Sys.remove log with Sys_error _ -> ())
+      (fun () ->
+        let url = Url.parse (Url.local ~https port) in
+        wait_ready ~net ~timeout ~process:(Some process) url ready;
+        f { url; endpoints = endpoints port; process = Some process })
+
+let is_started = function Command _ -> true | Running _ -> false
+
+let%test "endpoints survive the environment" =
+  let pairs = [ ("web", "http://localhost:8201"); ("desk", "http://localhost:8202/a=b") ] in
+  decode_endpoints (encode_endpoints pairs) = pairs && decode_endpoints "" = []
+
+let%test "a wrong endpoint name lists the right ones" =
+  match endpoint [ ("press", "http://x"); ("desk", "http://y") ] "nope" with
+  | Error m -> Hunt_unit.contains m "nope" && Hunt_unit.contains m "press, desk"
+  | Ok _ -> false

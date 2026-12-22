@@ -1,10 +1,10 @@
-; The test ppx RULES as a plain library — NOT a ppx_rewriter. This is the reusable core:
-; both the standalone hunt.ppx AND the fur ppx import it and register the same rules
-; in their own driver, so downstream pays ONE ppx process regardless of which they use.
+; hunt.ppx.rules: the rewriting itself, as a plain library. hunt.ppx registers it; so can a project's own ppx,
+; which then costs its users one preprocessing step instead of two.
 
 (library
  (name hunt_ppx_rules)
  (public_name hunt.ppx.rules)
- (libraries ppxlib)
+ (synopsis "hunt's rewriting rules, for embedding in another ppx")
+ (libraries ppxlib hunt.unit)
  (preprocess
   (pps ppxlib.metaquot)))

@@ -1,0 +1,9 @@
+; hunt.unit has no tests inside: the ppx that would register them depends on it.
+
+(library
+ (name unit_tests)
+ (libraries hunt.prop)
+ (inline_tests
+  (deps golden.txt))
+ (preprocess
+  (pps hunt.ppx)))

@@ -1,0 +1,187 @@
+(* Threads and blocking sockets, not fibers: a stub then works in every kind of test, an inline one without an
+   event loop included, and answers while the test itself waits. *)
+
+type request = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
+type mail = { from : string; recipients : string list; subject : string; headers : (string * string) list; body : string }
+
+type reply = Reply of { status : int; headers : (string * string) list; body : string } | Hang_up | After of float * reply
+
+let reply ?(status = 200) ?(headers = []) body = Reply { status; headers; body }
+let json ?status j = reply ?status ~headers:[ ("Content-Type", "application/json") ] (Yojson.Safe.to_string j)
+let hang_up = Hang_up
+let after seconds r = After (seconds, r)
+
+type 'a t = { port : int; scheme : string; socket : Unix.file_descr; lock : Mutex.t; mutable got : 'a list; mutable closed : bool }
+
+let locked t f = Mutex.protect t.lock f
+let received t = locked t (fun () -> List.rev t.got)
+let clear t = locked t (fun () -> t.got <- [])
+let record t x = locked t (fun () -> t.got <- x :: t.got)
+let url t = Printf.sprintf "%s://127.0.0.1:%d" t.scheme t.port
+let port t = t.port
+
+let close t =
+  if not t.closed then begin
+    t.closed <- true;
+    (try Unix.shutdown t.socket Unix.SHUTDOWN_ALL with Unix.Unix_error _ -> ());
+    try Unix.close t.socket with Unix.Unix_error _ -> ()
+  end
+
+let await ?(within = 5.) t n =
+  let deadline = Unix.gettimeofday () +. within in
+  let rec wait () =
+    let got = received t in
+    if List.length got >= n then got
+    else if Unix.gettimeofday () > deadline then failwith (Printf.sprintf "%s received %d of %d within %.0f s" (url t) (List.length got) n within)
+    else (Ambient.sleep 0.005; wait ())
+  in
+  wait ()
+
+let listen ?(port = 0) scheme serve =
+  (* a client that hangs up early is not the end of the test run *)
+  if Sys.unix then Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+  let socket = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
+  Unix.setsockopt socket Unix.SO_REUSEADDR true;
+  Unix.bind socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port));
+  Unix.listen socket 64;
+  let port = match Unix.getsockname socket with Unix.ADDR_INET (_, p) -> p | Unix.ADDR_UNIX _ -> assert false in
+  let t = { port; scheme; socket; lock = Mutex.create (); got = []; closed = false } in
+  let connection fd =
+    let ic = Unix.in_channel_of_descr fd and oc = Unix.out_channel_of_descr fd in
+    (try serve t ic oc with End_of_file | Sys_error _ | Unix.Unix_error _ | Exit -> ());
+    try Unix.close fd with Unix.Unix_error _ -> ()
+  in
+  let rec accept () =
+    match Unix.accept ~cloexec:true socket with
+    | fd, _ -> ignore (Thread.create connection fd); accept ()
+    | exception Unix.Unix_error ((Unix.EINTR | Unix.ECONNABORTED), _, _) -> accept ()
+    | exception Unix.Unix_error _ -> ()
+  in
+  ignore (Thread.create accept ());
+  t
+
+let line ic = let l = input_line ic in if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l
+
+let split_header l =
+  Option.map (fun i -> (String.trim (String.sub l 0 i), String.trim (String.sub l (i + 1) (String.length l - i - 1)))) (String.index_opt l ':')
+
+(* ── HTTP ── *)
+
+let decode s =
+  let b = Buffer.create (String.length s) and n = String.length s in
+  let rec go i =
+    if i < n then
+      match s.[i] with
+      | '+' -> Buffer.add_char b ' '; go (i + 1)
+      | '%' when i + 2 < n -> (
+        match int_of_string_opt ("0x" ^ String.sub s (i + 1) 2) with
+        | Some c -> Buffer.add_char b (Char.chr c); go (i + 3)
+        | None -> Buffer.add_char b '%'; go (i + 1))
+      | c -> Buffer.add_char b c; go (i + 1)
+  in
+  go 0;
+  Buffer.contents b
+
+let decode_pairs s =
+  if s = "" then []
+  else
+    List.map
+      (fun kv -> match String.index_opt kv '=' with
+         | Some i -> (decode (String.sub kv 0 i), decode (String.sub kv (i + 1) (String.length kv - i - 1)))
+         | None -> (decode kv, ""))
+      (String.split_on_char '&' s)
+
+let rec read_headers ic = match line ic with "" -> [] | l -> ( match split_header l with Some h -> h :: read_headers ic | None -> read_headers ic)
+
+let rec read_chunks ic b =
+  let l = line ic in
+  let size = match String.index_opt l ';' with Some i -> String.sub l 0 i | None -> l in
+  match int_of_string_opt ("0x" ^ String.trim size) with
+  | Some 0 -> ignore (read_headers ic)
+  | Some n when n > 0 -> Buffer.add_string b (really_input_string ic n); ignore (line ic); read_chunks ic b
+  | _ -> raise Exit
+
+let read_request ic =
+  match String.split_on_char ' ' (line ic) with
+  | meth :: target :: _ ->
+    let headers = read_headers ic in
+    let body =
+      if Http_client.mentions "transfer-encoding" "chunked" headers then (let b = Buffer.create 1024 in read_chunks ic b; Buffer.contents b)
+      else match Option.bind (Http_client.find "content-length" headers) int_of_string_opt with Some n -> really_input_string ic n | None -> ""
+    in
+    let path, query =
+      match String.index_opt target '?' with
+      | Some i -> (String.sub target 0 i, decode_pairs (String.sub target (i + 1) (String.length target - i - 1)))
+      | None -> (target, [])
+    in
+    { meth; path; query; headers; body }
+  | _ -> raise Exit
+
+let rec answer oc = function
+  | After (s, r) -> Thread.delay s; answer oc r
+  | Hang_up -> raise Exit
+  | Reply { status; headers; body } ->
+    Printf.fprintf oc "HTTP/1.1 %d Stub\r\nContent-Length: %d\r\n" status (String.length body);
+    List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;
+    output_string oc "\r\n";
+    output_string oc body;
+    flush oc
+
+let http ?port ?(handler = fun _ -> reply "ok") () : request t =
+  listen ?port "http" (fun t ic oc ->
+      let rec serve () =
+        let r = read_request ic in
+        record t r;
+        answer oc (try handler r with e -> reply ~status:500 ("the stub's handler raised: " ^ Hunt_unit.describe e));
+        if not (Http_client.mentions "connection" "close" r.headers) then serve ()
+      in
+      serve ())
+
+(* ── SMTP ── *)
+
+let rec unfold = function
+  | a :: b :: rest when b <> "" && (b.[0] = ' ' || b.[0] = '\t') -> unfold ((a ^ " " ^ String.trim b) :: rest)
+  | l :: rest -> l :: unfold rest
+  | [] -> []
+
+let parse_mail ~from ~recipients lines : mail =
+  let rec split head = function "" :: rest -> (List.rev head, rest) | l :: rest -> split (l :: head) rest | [] -> (List.rev head, []) in
+  let head, body = split [] lines in
+  let headers = List.filter_map split_header (unfold head) in
+  { from; recipients; subject = Option.value (Http_client.find "subject" headers) ~default:""; headers; body = String.concat "\n" body }
+
+let address l = match String.index_opt l '<', String.index_opt l '>' with Some i, Some j when j > i -> String.sub l (i + 1) (j - i - 1) | _ -> ""
+
+let smtp () : mail t =
+  listen "smtp" (fun t ic oc ->
+      let say s = output_string oc (s ^ "\r\n"); flush oc in
+      let rec data acc = match line ic with "." -> List.rev acc | l -> data ((if String.starts_with ~prefix:".." l then String.sub l 1 (String.length l - 1) else l) :: acc) in
+      let rec serve from recipients =
+        let l = line ic in
+        match String.uppercase_ascii (if String.length l >= 4 then String.sub l 0 4 else l) with
+        | "EHLO" -> say "250-stub"; say "250-AUTH PLAIN LOGIN"; say "250 8BITMIME"; serve from recipients
+        | "MAIL" -> say "250 ok"; serve (address l) []
+        | "RCPT" -> say "250 ok"; serve from (address l :: recipients)
+        | "DATA" ->
+          say "354 go on";
+          record t (parse_mail ~from ~recipients:(List.rev recipients) (data []));
+          say "250 ok";
+          serve "" []
+        | "AUTH" ->
+          (match String.split_on_char ' ' (String.uppercase_ascii l) with
+           | [ _; "LOGIN" ] -> say "334 VXNlcm5hbWU6"; ignore (line ic); say "334 UGFzc3dvcmQ6"; ignore (line ic)
+           | [ _; "PLAIN" ] -> say "334 "; ignore (line ic)
+           | _ -> ());
+          say "235 ok";
+          serve from recipients
+        | "QUIT" -> say "221 bye"
+        | _ -> say "250 ok"; serve from recipients
+      in
+      say "220 stub ready";
+      serve "" [])
+
+let%test "query strings" = decode_pairs "a=1+2&b=%26%3d&c" = [ ("a", "1 2"); ("b", "&="); ("c", "") ]
+
+let%test "a mail, its folded header joined" =
+  let m = parse_mail ~from:"a@x" ~recipients:[ "b@x" ] [ "To: b@x"; "Subject: Your"; "  receipt"; ""; "Hello"; ""; "Bye" ] in
+  m.subject = "Your receipt" && m.body = "Hello\n\nBye"

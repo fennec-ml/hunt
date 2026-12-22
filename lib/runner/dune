@@ -1,20 +1,14 @@
-; The inline_tests backend for hunt.Unit. Downstream wires it in ONE stanza:
-;
-;   (library
-;    (name my_lib)
-;    (libraries hunt)
-;    (inline_tests (backend hunt.runner))
-;    (preprocess (pps hunt.ppx)))     ; or fennec.fur.ppx for MLX users
-;
-; Then `dune test` auto-generates a runner exe per library, links the instrumented lib
-; (with all let%test registrations live), calls Unit.run, and wires it to @runtest.
-; No manual runner file needed.
+; hunt.runner: the inline-tests backend on its own, for a library whose tests are expanded by another ppx that
+; carries hunt's rules (see hunt.ppx.rules): (inline_tests (backend hunt.runner)). With hunt.ppx itself,
+; (inline_tests) is enough.
 
 (library
  (name hunt_runner)
  (public_name hunt.runner)
+ (synopsis "The inline-tests backend, for a ppx that embeds hunt's rules")
  (modules ())
  (inline_tests.backend
   (runner_libraries hunt.unit)
   (generate_runner
-   (echo "let () = exit (Hunt_unit.run ?library:(Hunt_unit.inline_library __FILE__) ())"))))
+   (echo
+    "let () = exit (Hunt_unit.run ?library:(Hunt_unit.inline_library __FILE__) ~promote:true ())"))))

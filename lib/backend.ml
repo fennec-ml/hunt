@@ -1,17 +1,3 @@
-(* The page BACKEND — the seam between the orchestration/DSL above and either a real
-   browser (Cdp_backend) or an in-memory fake (tests).
-
-   Waiting is EVENT-DRIVEN and lives below this line: the DSL hands down a structured
-   {!Cond.t}, and the backend blocks until it holds or a timeout elapses — the real
-   backend by awaiting a single in-page MutationObserver/rAF promise (ONE round-trip, no
-   per-tick polling over CDP), the fake by computing the outcome from its model. Because
-   conditions are STRUCTURED data (not opaque JS), both sides implement the exact same
-   contract, so the DSL/runner are proven against the fake and behave identically live.
-
-   On timeout the backend returns a {!Diag.t} — a precise, per-condition snapshot of why
-   it failed (what matched, element state, url, console) — so a failure explains itself in
-   one shot and never needs a re-run with more logging. *)
-
 module Cond = struct
   type t =
     | Visible of string                         (* exists, rendered, non-zero box, not hidden *)
@@ -26,12 +12,13 @@ module Cond = struct
     | Url of string                             (* location.pathname+search CONTAINS *)
     | Actionable of string                      (* visible + stable + enabled + hit-testable *)
     | Js of string                              (* a SYNC boolean JS expression is true *)
+    | No_errors  (* the page logged no error or warning *)
 
   (* the selector a condition is about, for diagnostics (None for url / raw js) *)
   let selector = function
     | Visible s | Hidden s | Present s | Detached s | Text (s, _) | Value (s, _) | Checked (s, _)
     | Attr (s, _, _) | Count (s, _) | Actionable s -> Some s
-    | Url _ | Js _ -> None
+    | Url _ | Js _ | No_errors -> None
 end
 
 (* A failure diagnostic: a STRUCTURED snapshot of why a condition didn't hold, captured in
@@ -63,6 +50,8 @@ module Diag = struct
     | Nav_error of string            (* navigation failed with this errorText (e.g. net::ERR_…) *)
     | Nav_timeout                    (* navigation never fired its load event *)
     | Backend_error of string        (* a CDP / connection-level failure *)
+    | Logged  (* errors were logged; they are in [logs] *)
+    | Picture of string  (* a screenshot differs, or there is none to compare with *)
     | Unknown of string
 
   type t = {
@@ -117,4 +106,16 @@ module type S = sig
   (* a PNG of the page, or None if unavailable; best-effort, never raises *)
   val screenshot : t -> string option
   val sibling : t -> t
+
+  (* The window's size. *)
+  val resize : t -> width:int -> height:int -> unit
+
+  (* Stop the clock of documents opened from now on at a time JavaScript can parse. *)
+  val at_time : t -> string -> (unit, Diag.t) result
+
+  (* A PNG of the page or of one element, taken when it no longer changes, animations off. *)
+  val picture : t -> selector:string option -> timeout:float -> (string, string) result
+
+  (* Two PNGs: the share of pixels that visibly differ, and a picture of where. *)
+  val picture_difference : t -> string -> string -> (float * string, string) result
 end

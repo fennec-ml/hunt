@@ -1,114 +1,93 @@
-(* The Model-A harness: own the Eio loop, (optionally) boot the app server, launch the
-   browser(s), and run every registered {!Live} test with a fresh isolated page each,
-   bounded by [config.jobs]. Everything is created under one [Switch], so on return — pass,
-   fail, or exception — every browser, socket, and temp profile is gone.
+module Cli = Hunt_unit.Cli
 
-   [main_cli] adds argv flags for fast iteration: --grep one test, --bail on first failure,
-   --headed, --jobs N, --timeout S, --browsers M, and a positional app-server path. *)
+(* Scenarios that share an app share its state, so they run one after another, in order; an app of its own per
+   file is what lets files run side by side. *)
+type group = { app : App.t option; members : Scenario.t list }
 
-let main ?binary ?reporter ?(browsers = 1) ?(headless = true) ?server_exe ~base_url ~(config : Live.config) () : Live.report =
-  let reporter = match reporter with Some r -> r | None -> Reporter.create () in
-  Eio_main.run @@ fun env ->
-  Eio.Switch.run @@ fun sw ->
-  let net = (Eio.Stdenv.net env :> Target.net) in
-  let clock = Eio.Stdenv.clock env in
-  let proc_mgr = Eio.Stdenv.process_mgr env and fs = Eio.Stdenv.fs env in
-  let config = { config with Live.base_url } in
-  let target = Target.parse_url base_url in
-  (match server_exe with
-   | None -> ()
-   | Some exe ->
-     (* serve the dev web root WITHOUT livereload, which would otherwise reload the page
-        spontaneously and make a controlled run non-deterministic. (Fennec-specific; harmless
-        to any other server, which ignores it.) Shared spawn+readiness+teardown via Target. *)
-     Target.spawn ~sw ~proc_mgr ~fs ~net ~clock ~env:[| "FENNEC_DEV_LIVERELOAD=0" |]
-       ~host:target.host ~port:target.port ~tls:(target.scheme = "https") ~timeout:30.0 [ exe ]);
-  let browsers = max 1 browsers in
-  (* one browser process + one long-lived control connection each (reader alive for the whole
-     run, so context teardown never hangs). Per test: an isolated context + its own page
-     connection, on the test switch. *)
-  let fleet =
-    List.init browsers (fun _ ->
-        let chrome = Chrome.launch ~sw ~net ~clock ~proc_mgr ~fs ?binary ~headless () in
-        (chrome, Chrome.connect ~sw chrome))
-  in
-  let next = ref 0 in
-  let pick () = let x = List.nth fleet (!next mod browsers) in incr next; x in
-  let provision f =
-    let chrome, browser = pick () in
-    Eio.Switch.run (fun test_sw -> f (Cdp_backend.create_isolated ~sw:test_sw ~browser ~chrome))
-  in
-  let tests = Live.registered () in
-  let n = List.length (Live.select config tests) in
-  Reporter.run_started reporter ~total:n ~jobs:config.Live.jobs ~grep:config.Live.grep
-    ~note:(Printf.sprintf "on %d browser(s)" browsers) ();
-  let report = Live.run ~reporter ~clock ~config ~provision tests in
-  Reporter.run_finished reporter report;
-  report
+let app_of ~app (s : Scenario.t) =
+  if not s.needs_app then None else match s.app with Some _ as own -> own | None -> app
 
-(* simple argv flag parser → run → exit status; for a runner executable. [~base_url] is the
-   target; if omitted it comes from the harness env (HUNT_URL, set per-suite by
-   `fennec test`), else a clear error. *)
-let main_cli ?binary ?base_url () =
-  let base_url = match Test_proto.resolve_url ~explicit:base_url with Ok u -> u | Error m -> failwith ("hunt: " ^ m) in
-  let grep = ref None and bail = ref false and jobs = ref 1 and headed = ref false in
-  let timeout = ref 5.0 and browsers = ref 1 and server = ref None and retries = ref 0 in
-  let style = ref Reporter.Auto and color = ref None and ascii = ref false in
-  let screenshots = ref None and only_file = ref None in
-  let rec parse = function
-    | [] -> ()
-    | "--grep" :: v :: r -> grep := Some v; parse r
-    | "--only-file" :: v :: r -> only_file := Some v; parse r  (* fennec test: run one suite file against its own instance *)
-    | "--bail" :: r -> bail := true; parse r
-    | "--jobs" :: v :: r -> jobs := (try int_of_string v with _ -> !jobs); parse r
-    | "--retries" :: v :: r -> retries := (try int_of_string v with _ -> !retries); parse r
-    | "--headed" :: r -> headed := true; parse r
-    | "--timeout" :: v :: r -> timeout := (try float_of_string v with _ -> !timeout); parse r
-    | "--browsers" :: v :: r -> browsers := (try int_of_string v with _ -> !browsers); parse r
-    | "--server" :: v :: r -> server := Some v; parse r
-    (* reporter controls: pick the look explicitly, or force colour/ascii on a sink whose
-       capabilities we can't sniff (e.g. a CI that hides the TTY but renders ANSI) *)
-    | "--reporter" :: v :: r ->
-      style := (match v with "plain" -> Reporter.Plain | "pretty" -> Reporter.Pretty | _ -> Reporter.Auto); parse r
-    | "--color" :: r -> color := Some true; parse r
-    | "--no-color" :: r -> color := Some false; parse r
-    | "--ascii" :: r -> ascii := true; parse r
-    | "--screenshots" :: v :: r -> screenshots := Some v; parse r  (* write <dir>/<test>.png on failure *)
-    | s :: r when String.length s < 2 || String.sub s 0 2 <> "--" -> server := Some s; parse r (* positional = server exe *)
-    | _ :: r -> parse r
+let split ~app scenarios =
+  let started, shared = List.partition (fun s -> match app_of ~app s with Some a -> App.is_started a | None -> false) scenarios in
+  let key (s : Scenario.t) = (s.case.file, s.app) in
+  let groups =
+    List.fold_left
+      (fun groups s ->
+        match List.partition (fun (k, _) -> fst k = fst (key s) && snd k == snd (key s)) groups with
+        | [ (k, members) ], rest -> (k, s :: members) :: rest
+        | _ -> (key s, [ s ]) :: groups)
+      [] started
+    |> List.rev_map (fun (_, members) -> { app = app_of ~app (List.hd members); members = List.rev members })
   in
-  parse (List.tl (Array.to_list Sys.argv));
-  let caps0 = Reporter.detect_caps () in
-  let caps =
-    { caps0 with
-      color = (match !color with Some b -> b | None -> caps0.Reporter.color);
-      unicode = (if !ascii then false else caps0.Reporter.unicode) }
+  (groups, List.map (fun s -> { app = app_of ~app s; members = [ s ] }) shared)
+
+let run_group (w : Scenario.world) reporter ~together { app; members } =
+  let each instance =
+    List.iter
+      (fun (s : Scenario.t) ->
+        if not (w.options.bail && Reporter.failed reporter) then
+          Reporter.section reporter ~together s.case.name (fun section -> s.run w instance section))
+      members
   in
-  let reporter = Reporter.create ~style:!style ~caps () in
-  let config =
-    { Live.default_config with jobs = (if !bail then 1 else !jobs); retries = !retries; bail = !bail;
-      grep = !grep; only_file = !only_file; step_timeout = !timeout; screenshot_dir = !screenshots;
-      (* the harness-assigned endpoint map (name→forced-port url), for [goto ~endpoint:"…"] *)
-      endpoints = Test_proto.endpoints () }
+  if w.options.bail && Reporter.failed reporter then ()
+  else
+    match app with
+    | None -> each None
+    | Some app -> (
+      try App.with_instance app (fun instance -> each (Some instance))
+      with (Failure _ | Unix.Unix_error _ | Sys_error _) as e ->
+        let first = List.hd members in
+        Reporter.section reporter ~together first.case.name (fun section ->
+            Reporter.case section ~tier:first.tier ~case:first.case ~ms:0. (Failed (Hunt_unit.describe e))))
+
+let warm (w : Scenario.world) scenarios =
+  List.sort_uniq compare (List.map (fun (s : Scenario.t) -> s.tier) scenarios)
+  |> List.iter (fun tier ->
+         let own = List.filter (fun (s : Scenario.t) -> s.tier = tier) scenarios in
+         Option.iter
+           (fun warm -> Eio.Fiber.fork_daemon ~sw:w.sw (fun () -> warm w (List.length own); `Stop_daemon))
+           (List.hd own).warm)
+
+let run_all w reporter ~app scenarios =
+  warm w scenarios;
+  let alone, shared = split ~app scenarios in
+  let side_by_side jobs groups =
+    let jobs = min jobs (List.length groups) in
+    Eio.Fiber.List.iter ~max_fibers:(max 1 jobs) (run_group w reporter ~together:(jobs > 1)) groups
   in
-  (* a --grep that matches no test is never a silent green: exit 3 (the orchestrator aggregates
-     this across the per-file fan-out into a "no tests matched" failure). Checked before launching
-     a browser, so a typo'd filter doesn't even spin Chrome up. *)
-  (match !only_file with
-   | Some f when Live.select { config with grep = None } (Live.registered ()) = [] ->
-     Printf.eprintf "hunt: %s\n%!" (Util.unlinked f);
-     exit 1
-   | _ -> ());
-  if !grep <> None && Live.select config (Live.registered ()) = [] then begin
-    Printf.eprintf "hunt: no tests matched --grep %s\n%!" (Option.value !grep ~default:"");
-    exit 3
-  end;
-  let r =
-    try main ?binary ~reporter ~browsers:!browsers ~headless:(not !headed) ?server_exe:!server ~base_url ~config ()
-    with Chrome.No_browser msg ->
-      (* a missing/unreachable browser is an environment problem, not a test failure: report it
-         cleanly (no backtrace) and exit non-zero so the cut fails clearly but gracefully *)
-      prerr_endline ("hunt: " ^ msg);
-      exit 1
-  in
-  if r.Live.failed > 0 then exit 1
+  let options = w.Scenario.options in
+  side_by_side (Option.value options.jobs ~default:(max 1 (Domain.recommended_domain_count () / 2))) alone;
+  side_by_side (Option.value options.jobs ~default:1) shared
+
+let default_app : App.t option ref = ref None
+let app a = default_app := Some a
+
+(* a library's runner has the scenarios of that library; a program, all it links *)
+let own ~library = List.filter (fun (s : Scenario.t) -> library = None || s.case.library = "" || Some s.case.library = library) (Scenario.all ())
+
+let run_scenarios ~library (options : Cli.t) =
+  let named = List.filter (fun (s : Scenario.t) -> Cli.from_file options s.case.file && Cli.named options s.case.name) (own ~library) in
+  if named = [] then None
+  else if options.list then begin
+    List.iter (fun (s : Scenario.t) -> Printf.printf "%s  %s  %s:%d%s\n" s.tier s.case.name s.case.file s.case.line (if s.manual then "  (manual)" else "")) named;
+    Some 0
+  end
+  else begin
+    let chosen, manual = List.partition (fun (s : Scenario.t) -> options.manual || not s.manual) named in
+    let app = match App.from_environment () with Some given -> Some given | None -> !default_app in
+    let reporter = Reporter.create () in
+    Ambient.run (fun env ->
+        Eio.Switch.run (fun sw ->
+            Reporter.skip reporter (List.map (fun (s : Scenario.t) -> (s.tier, s.case)) manual);
+            run_all { Scenario.env; sw; options } reporter ~app chosen));
+    Reporter.finish reporter;
+    Hunt_unit.Report.write ~runner:(Option.value library ~default:(Filename.remove_extension (Filename.basename Sys.executable_name)));
+    Some (if Reporter.failed reporter then 1 else 0)
+  end
+
+let () =
+  Hunt_unit.beyond :=
+    { libraries = (fun () -> List.sort_uniq compare (List.map (fun (s : Scenario.t) -> s.case.library) (Scenario.all ()))); run = run_scenarios }
+
+let run ?app:a () = Option.iter app a; Hunt_unit.run ()
+let main ?app () = exit (run ?app ())

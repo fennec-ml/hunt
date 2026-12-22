@@ -1,0 +1,43 @@
+open Hunt.Http
+
+let refused part f = match f () with _ -> failwith "it passed" | exception Failure m -> Hunt.Unit.check (Printf.sprintf "%S in %S" part m) (contains m part)
+
+let%http "one request is a test" = fun () -> get "/" ~expect:[ status 200; is_html; body_contains "Den" ]
+
+let%http "a login" = fun () ->
+  check "the page's form is sent, hidden fields and all" (fun () ->
+      submit "/login" [ ("name", "ada"); ("password", "right") ] ~expect:[ redirect_to "/home"; has_cookie "session" ];
+      get "/home" ~expect:[ status 200; body_contains "Hello, ada" ]);
+  check "each check is a session of its own" (fun () -> get "/home" ~expect:[ redirect_to "/login" ]);
+  check "a wrong password" (fun () -> submit "/login" [ ("name", "ada"); ("password", "nope") ] ~expect:[ status 401 ]);
+  check "a hidden field, by itself" (fun () -> get "/login"; Hunt.Unit.check_eq "csrf" ~expected:"t&k" ~got:(hidden "csrf"));
+  check "following" (fun () ->
+      submit "/login" ~follow:true [ ("name", "bob"); ("password", "right") ] ~expect:[ status 200; body_contains "Hello, bob" ]);
+  check "a form that is not there" (fun () -> refused "nick" (fun () -> submit "/login" [ ("nick", "x") ]))
+
+let%http "bodies" = fun () ->
+  check "form" (fun () -> post "/echo" ~form:[ ("a", "1 2"); ("b", "&") ] ~expect:[ body_is "a=1%202&b=%26"; header_is "x-method" "POST" ]);
+  check "json" (fun () -> put "/echo" ~json:(`Assoc [ ("a", `Int 1) ]) ~expect:[ body_is {|{"a":1}|} ]);
+  check "multipart" (fun () ->
+      post "/echo" ~multipart:[ field "k" "v"; file ~name:"f" ~filename:"a.txt" "bytes" ]
+        ~expect:[ body_contains {|name="k"|}; body_contains {|filename="a.txt"|}; body_contains "bytes" ]);
+  check "a megabyte" (fun () -> post "/echo" ~body:(String.make 1_000_000 'x') ~expect:[ body_length 1_000_000 ]);
+  check "HEAD has none" (fun () -> head "/nope" ~expect:[ status 404 ])
+
+let%http "json" = fun () ->
+  get "/json" ~expect:[ is_json; json_path_is "items.0.name" "pear"; json_length "items" 1; json_is "ok" (`Bool true); json_is_number "items.0.n" ];
+  refused "items.1" (fun () -> get "/json" ~expect:[ json_has "items.1" ])
+
+let%http "what fails says so" = fun () ->
+  refused "404" (fun () -> get "/nope" ~expect:[ status 200 ]);
+  refused "timed out" (fun () -> get "/slow" ~timeout:0.05);
+  refused "closed" (fun () -> get "/hang-up")
+
+let%http "later" = fun () -> eventually (fun () -> get "/later" ~expect:[ body_is "done" ])
+
+let%http "many at once" = fun () ->
+  load ~clients:20 ~calls:2000 (fun () -> get "/" ~expect:[ status 200 ]) |> Hunt.Load.expect ~p99:250.
+
+let () =
+  suite "https, with a certificate nobody signed" ~app:(Hunt.App.command ~https:true (fun port -> [ "app/secure.exe"; string_of_int port ])) (fun () ->
+      get "/" ~expect:[ status 200; json_path_is "via" "tls" ])

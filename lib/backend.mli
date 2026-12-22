@@ -38,6 +38,7 @@ module Cond : sig
     | Url of string                     (** [location.pathname + search] CONTAINS *)
     | Actionable of string              (** visible + stable + enabled + hit-testable *)
     | Js of string                      (** a synchronous boolean JS expression is true *)
+    | No_errors  (** the page logged no error or warning *)
 
   (** The (scoped) selector the condition concerns, if any — [None] for {!Url}/{!Js}. *)
   val selector : t -> string option
@@ -73,6 +74,8 @@ module Diag : sig
     | Nav_error of string             (** navigation failed with this errorText *)
     | Nav_timeout                     (** navigation never fired its load event *)
     | Backend_error of string         (** a CDP / connection-level failure *)
+    | Logged  (** errors were logged; they are in [logs] *)
+    | Picture of string  (** a screenshot differs, or there is none to compare with *)
     | Unknown of string
 
   type t = {
@@ -151,4 +154,16 @@ module type S = sig
       cookies, storage and socket — a second user), alive for as long as this page's test. Backs
       {!Driver.Make.another}: the two-user tests a realtime app needs. *)
   val sibling : t -> t
+
+  (** The window's size. *)
+  val resize : t -> width:int -> height:int -> unit
+
+  (** Stop the clock of documents opened from now on at a time JavaScript can parse. *)
+  val at_time : t -> string -> (unit, Diag.t) result
+
+  (** A PNG of the page or of one element, taken when it no longer changes, animations off. *)
+  val picture : t -> selector:string option -> timeout:float -> (string, string) result
+
+  (** Two PNGs: the share of pixels that visibly differ, and a picture of where. *)
+  val picture_difference : t -> string -> string -> (float * string, string) result
 end

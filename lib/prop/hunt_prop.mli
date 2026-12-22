@@ -1,74 +1,50 @@
-(** Property-based testing — the [let%prop] surface (a thin, lean layer over QCheck2).
+(** Properties: something true of every value, tried on a hundred, and when it fails, the smallest value that breaks it.
 
-    A property test asserts an invariant holds for {e many automatically-generated} inputs, and
-    on failure {e shrinks} the counterexample to its minimal form. Where a unit test checks one
-    example, a property checks a hundred and hands you the smallest input that breaks it.
-
-    {2 The [let%prop] ppx}
-
-    The headline form is {b type-driven}: annotate the arguments and the generator {e and} the
-    counterexample printer are both derived from the types, so a property reads like a spec —
-    no generator boilerplate, and failures print the offending value for free:
-
-    {@ocaml skip[
-      let%prop "reversing a list twice is the identity" = fun (l : int list) ->
-        List.rev (List.rev l) = l
-
-      let%prop "append lengths add" = fun (a : string list) (b : string list) ->
-        List.length (a @ b) = List.length a + List.length b
+    {[
+      let%prop "reversing twice changes nothing" = fun (l : int list) -> List.rev (List.rev l) = l
     ]}
 
-    Supported argument types — and any [list] / [array] / [option] / tuple nesting of them:
-    [int], [bool], [char], [string], [float]. Up to four arguments (they are tupled for you).
-    The body returns [bool]; use {!assume} for a precondition. A [let%prop] is registered and run
-    exactly like a [let%test] — swept by [fennec test], re-run by the dev loop's inline lane, and
-    stripped to nothing in a production build (so [qcheck-core] is a test-only weight).
+    The argument types choose generator and printer: [unit], [int], [bool], [char], [string], [float], [int32], [int64];
+    [list], [array], [option], [result] and tuples of those; and a type of yours, [M.t] through [M.gen] or [t] through [gen_t].
+    Up to four arguments. Lists and strings are mostly short, some long, a few a thousand elements.
 
-    {2 Custom generators}
-
-    When you need a generator a type can't express — a numeric range, a constrained value — drop
-    to the explicit form with {!forall} ([open Hunt.Prop] for [forall] / {!Gen} / {!Print}):
-
-    {@ocaml skip[
-      open Hunt.Prop
-      let%prop "clamp stays within bounds" =
-        forall ~print:Print.int Gen.(int_range 0 1000) (fun n ->
-          let c = clamp ~lo:10 ~hi:90 n in c >= 10 && c <= 90)
+    For what a type cannot say, bring the generator:
+    {[
+      let%prop "clamping" =
+        Hunt.Prop.(forall ~print:Print.int Gen.(int_range 0 1000)) (fun n -> let c = clamp ~lo:10 ~hi:90 n in 10 <= c && c <= 90)
     ]}
 
-    Pass [~print] in the explicit form so a failing case is shown (the type-driven form derives
-    it for you). *)
+    The values are the same on every run. [HUNT_SEED=7] tries others, [HUNT_COUNT=10000] more of them: a job for the night.
 
-(** QCheck2 generator combinators ([int], [string], [list], [int_range], [pair], …). *)
+    Built on QCheck, whose generators and printers these are. *)
+
 module Gen = QCheck2.Gen
-
-(** QCheck2 value printers, for readable counterexamples ([int], [list], [pair], …). *)
 module Print = QCheck2.Print
 
-(** [forall ?count ?print gen prop] builds a property: [prop] must return [true] for every value
-    [gen] produces ([count] cases, default 100). [~print] makes a failing case readable. The
-    result is the payload of an explicit [let%prop "name" = forall …]. *)
+(** [forall gen holds] is the property, for a [let%prop] that brings its own generator. [count] values (default 100); without
+    [print] a failure cannot show the value. *)
 val forall : ?count:int -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> QCheck2.Test.t
 
-(** [assume cond] discards the current generated case — it does {e not} count as a failure —
-    unless [cond] holds. For conditional properties, e.g. [assume (b <> 0)] before dividing by
-    [b]. Raises internally; only meaningful inside a property body. *)
+(** [agree gen reference candidate]: both give the same for every value. For a fast version against the obvious one, or a
+    rewrite against what it replaces. [show] prints a result. *)
+val agree : ?count:int -> ?print:('a -> string) -> ?show:('b -> string) -> 'a Gen.t -> ('a -> 'b) -> ('a -> 'b) -> QCheck2.Test.t
+
+(** Inside a property: skip values for which this is false. *)
 val assume : bool -> unit
 
-(** [check ~name ?print gen prop] runs a property and raises on the (shrunk) counterexample.
-    {b ppx-generated} by the type-driven [let%prop]; not meant to be called by hand. *)
+(**/**)
+
+(* what let%prop expands to *)
+module Sized : sig
+  include module type of Gen
+
+  val list : 'a Gen.t -> 'a list Gen.t
+  val array : 'a Gen.t -> 'a array Gen.t
+  val string : string Gen.t
+end
+
 val check : name:string -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> unit
-
-(** [check_named ~name test] names [test] and runs it, raising on the (shrunk) counterexample.
-    {b ppx-generated} by the explicit [let%prop = forall …]; not meant to be called by hand. *)
 val check_named : name:string -> QCheck2.Test.t -> unit
-
-(** Adapt a 2-argument curried predicate to a tupled one. {b ppx-generated} for a 2-argument
-    type-driven [let%prop]; not meant to be called by hand. *)
 val uncurry2 : ('a -> 'b -> 'c) -> 'a * 'b -> 'c
-
-(** Adapt a 3-argument curried predicate to a tupled one. {b ppx-generated}; not for direct use. *)
 val uncurry3 : ('a -> 'b -> 'c -> 'd) -> 'a * 'b * 'c -> 'd
-
-(** Adapt a 4-argument curried predicate to a tupled one. {b ppx-generated}; not for direct use. *)
 val uncurry4 : ('a -> 'b -> 'c -> 'd -> 'e) -> 'a * 'b * 'c * 'd -> 'e

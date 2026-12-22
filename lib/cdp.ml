@@ -1,18 +1,13 @@
-(* A minimal Chrome DevTools Protocol client over Eio — no Lwt, no chromedriver, no
-   automation library. It speaks WebSocket (RFC 6455, client side) straight to a headless
-   Chrome's debug port, then issues CDP commands (JSON request/response over that socket).
-
-   Every [call] is bounded by a timeout, so a wedged or dead browser surfaces as a clean
-   [Protocol_error] instead of hanging the caller forever. Only yojson (JSON) and base64
-   (the handshake key) are pulled in, both stdlib-grade. *)
+(* A Chrome DevTools Protocol client on Eio: WebSocket (RFC 6455, the client's side) to the browser's debug port, and JSON
+   commands over it. One fiber reads the socket and hands out everything that arrives, replies by their id and events to
+   their handlers, so any number of fibers can have a command under way. Every command has a limit: a browser that died is
+   an error, not a wait. *)
 
 module J = Yojson.Safe
 
 exception Protocol_error of string
 
-let failf fmt = Printf.ksprintf (fun s -> raise (Protocol_error s)) fmt
-
-let contains = Hunt_text.contains
+let fail fmt = Printf.ksprintf (fun s -> raise (Protocol_error s)) fmt
 
 (* ----------------------------------------------------------------- WebSocket frames *)
 type ws = { sink : Eio.Flow.sink_ty Eio.Resource.t; r : Eio.Buf_read.t }
@@ -20,7 +15,7 @@ type ws = { sink : Eio.Flow.sink_ty Eio.Resource.t; r : Eio.Buf_read.t }
 (* open a TCP connection, perform the HTTP Upgrade handshake, return a frame channel *)
 let ws_connect ~sw net ~port ~path : ws =
   let flow = Eio.Net.connect ~sw net (`Tcp (Eio.Net.Ipaddr.V4.loopback, port)) in
-  let key = Base64.encode_string "fennec-cdp-0123" in (* 16 bytes; value is not verified *)
+  let key = Base64.encode_string "hunt-cdp-0123456" in (* 16 bytes; value is not verified *)
   let req =
     Printf.sprintf
       "GET %s HTTP/1.1\r\nHost: localhost:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
@@ -30,7 +25,7 @@ let ws_connect ~sw net ~port ~path : ws =
   Eio.Flow.copy_string req (flow :> _ Eio.Flow.sink);
   let r = Eio.Buf_read.of_flow (flow :> _ Eio.Flow.source) ~max_size:(64 * 1024 * 1024) in
   let status = Eio.Buf_read.line r in
-  if not (contains status "101") then failf "ws handshake failed: %s" status;
+  if not (Hunt_unit.contains status "101") then fail "ws handshake failed: %s" status;
   let rec drain () = match Eio.Buf_read.line r with "" -> () | _ -> drain () in
   drain ();
   { sink = (flow :> Eio.Flow.sink_ty Eio.Resource.t); r }
@@ -79,7 +74,7 @@ let ws_recv ws : string =
       else payload
     in
     match opcode with
-    | 0x8 -> failf "ws closed by browser"
+    | 0x8 -> fail "ws closed by browser"
     | 0x9 | 0xA -> loop () (* ping / pong — ignore for a short-lived driver *)
     | _ -> Buffer.add_string buf payload; if fin then Buffer.contents buf else loop ()
   in
@@ -92,6 +87,7 @@ type t = {
   clock : float Eio.Time.clock_ty Eio.Resource.t;
   timeout : float;                                            (* per-command round-trip bound *)
   pending : (int, (J.t, string) result Eio.Promise.u) Hashtbl.t; (* in-flight command id -> resolver *)
+  mutable closed : bool;
   mutable handlers : (string * (J.t -> unit)) list;          (* event method -> handler (params) *)
 }
 
@@ -101,11 +97,16 @@ type t = {
    them — the basis for deterministic, race-free synchronisation. Callers never read the
    socket directly, so there is exactly one reader and no interleaving. *)
 let attach ~sw ?(timeout = 15.0) ws clock =
-  let t = { ws; id = 0; clock; timeout; pending = Hashtbl.create 32; handlers = [] } in
+  let t = { ws; id = 0; clock; timeout; pending = Hashtbl.create 32; closed = false; handlers = [] } in
   Eio.Fiber.fork_daemon ~sw (fun () ->
       let rec loop () =
-        match (try Some (ws_recv ws) with _ -> None) with
-        | None -> `Stop_daemon (* socket closed / cancelled *)
+        match (try Some (ws_recv ws) with End_of_file | Eio.Io _ | Protocol_error _ -> None) with
+        | None ->
+          (* the browser is gone: so is every answer still expected *)
+          t.closed <- true;
+          Hashtbl.iter (fun _ u -> Eio.Promise.resolve u (Error "the browser closed the connection")) t.pending;
+          Hashtbl.reset t.pending;
+          `Stop_daemon
         | Some raw ->
           (match (try J.from_string raw with _ -> `Null) with
            | `Assoc f -> (
@@ -116,13 +117,13 @@ let attach ~sw ?(timeout = 15.0) ws clock =
                | Some u ->
                  Hashtbl.remove t.pending i;
                  (match List.assoc_opt "error" f with
-                  | Some e -> Eio.Promise.resolve u (Error (J.to_string e))
+                  | Some e -> Eio.Promise.resolve u (Error (match e with `Assoc f -> (match List.assoc_opt "message" f with Some (`String m) -> m | _ -> J.to_string e) | _ -> J.to_string e))
                   | None -> Eio.Promise.resolve u (Ok (match List.assoc_opt "result" f with Some r -> r | None -> `Null))))
              | _ -> (
                match List.assoc_opt "method" f with
                | Some (`String m) ->
                  let p = match List.assoc_opt "params" f with Some p -> p | None -> `Null in
-                 List.iter (fun (meth, h) -> if meth = m then (try h p with _ -> ())) t.handlers
+                 List.iter (fun (meth, h) -> if meth = m then h p) t.handlers
                | _ -> ()))
            | _ -> ());
           loop ()
@@ -133,7 +134,8 @@ let attach ~sw ?(timeout = 15.0) ws clock =
 (* register a persistent handler for a CDP event method (handlers fire on the reader fiber) *)
 let on t meth (h : J.t -> unit) = t.handlers <- (meth, h) :: t.handlers
 
-let call ?timeout ?sess t meth params : J.t =
+let call ?timeout t meth params : J.t =
+  if t.closed then fail "%s: the browser is gone" meth;
   let tmo = match timeout with Some x -> x | None -> t.timeout in
   t.id <- t.id + 1;
   let id = t.id in
@@ -141,16 +143,15 @@ let call ?timeout ?sess t meth params : J.t =
   Hashtbl.replace t.pending id u;
   let fields =
     [ ("id", `Int id); ("method", `String meth); ("params", params) ]
-    @ (match sess with Some s -> [ ("sessionId", `String s) ] | None -> [])
   in
   ws_send t.ws (J.to_string (`Assoc fields));
   match Eio.Time.with_timeout t.clock tmo (fun () -> Ok (Eio.Promise.await p)) with
   | Ok (Ok r) -> r
-  | Ok (Error e) -> failf "%s → %s" meth e
-  | Error `Timeout -> Hashtbl.remove t.pending id; failf "%s timed out after %.0fs (browser unresponsive)" meth tmo
+  | Ok (Error e) -> fail "%s: %s" meth e
+  | Error `Timeout -> Hashtbl.remove t.pending id; fail "%s timed out after %.0fs (browser unresponsive)" meth tmo
 
-(* small JSON helpers for callers *)
-let field k = function `Assoc f -> List.assoc_opt k f | _ -> None
-let as_string = function Some (`String s) -> s | _ -> ""
-let as_int = function Some (`Int i) -> i | Some (`Float f) -> int_of_float f | _ -> 0
-let as_bool = function Some (`Bool b) -> b | _ -> false
+(* reading JSON: what is not there is `Null, or nothing of its type *)
+let field k : J.t -> J.t = function `Assoc f -> Option.value (List.assoc_opt k f) ~default:`Null | _ -> `Null
+let path keys j = List.fold_left (fun j k -> field k j) j keys
+let string = function `String s -> s | _ -> ""
+let int = function `Int i -> i | `Float f -> int_of_float f | _ -> 0
