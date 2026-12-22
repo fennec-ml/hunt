@@ -1,6 +1,6 @@
 (* I/O e2e proofs for the Http layer, against the pure-Eio probe_server (sibling binary):
    per-request timeout, redirect following, chunked decoding. Run manually. *)
-open Fennec_hunt.Http
+open Hunt.Http
 
 let probe = Filename.concat (Filename.dirname Sys.executable_name) "probe_server.exe"
 

@@ -1,7 +1,7 @@
 (* Proof that the Http layer speaks TLS — hunts against a self-signed HTTPS server over
    https://. Pure OCaml end to end (the server is tls_server.exe, a sibling binary). Run
    manually (`dune exec ./tls_check.exe`), not part of `dune runtest`. *)
-open Fennec_hunt.Http
+open Hunt.Http
 
 (* the self-signed HTTPS server built next to this binary *)
 let tls_server = Filename.concat (Filename.dirname Sys.executable_name) "tls_server.exe"

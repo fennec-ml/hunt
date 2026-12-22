@@ -1,0 +1,14 @@
+; The property-testing surface for `let%prop` — a lean QCheck2 layer over the inline Unit
+; runtime. Its OWN sub-library (hunt.prop) so a downstream library opts into property
+; tests with ONE lean dependency (qcheck-core is pure OCaml, and let%prop bodies are stripped in
+; a production build) WITHOUT linking the full hunt (browser/http/system) — and so the
+; `fennec` binary, which links only hunt.unit, never pulls qcheck-core.
+;
+; The ppx ([let%prop]) emits [Hunt_prop.*]; the main hunt re-exports this as
+; [Hunt.Prop] (like Hunt.Unit re-exports hunt.unit).
+
+(library
+ (name hunt_prop)
+ (public_name hunt.prop)
+ (libraries hunt.unit qcheck-core)
+ (modules hunt_prop))

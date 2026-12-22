@@ -1,14 +1,14 @@
-; Manual real-socket proofs of fennec-hunt's Http client — run by hand (`dune exec ./tls_check.exe`,
+; Manual real-socket proofs of hunt's Http client — run by hand (`dune exec ./tls_check.exe`,
 ; `dune exec ./probe_check.exe`), NOT part of `dune runtest`: each binds a fixed port and spawns a
 ; sibling server process, so they stay out of the parallel test run. These are the ONLY tests that
 ; drive Http over a real socket; the in-repo unit tests (../test_http.ml) use a fake backend.
 
 ; TLS proof: a pure-OCaml self-signed HTTPS server (tls_server) + a hunt against it over https://
-; (tls_check). tls-eio + x509, no openssl, no python. Proves Fennec_hunt.Http speaks TLS.
+; (tls_check). tls-eio + x509, no openssl, no python. Proves Hunt.Http speaks TLS.
 (executable
  (name tls_check)
  (modules tls_check)
- (libraries fennec-hunt))
+ (libraries hunt))
 
 (executable
  (name tls_server)
@@ -25,4 +25,4 @@
 (executable
  (name probe_check)
  (modules probe_check)
- (libraries fennec-hunt))
+ (libraries hunt))

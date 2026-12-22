@@ -5,7 +5,7 @@
    Covers every authoring shape so a regression in the ppx (type→generator+printer derivation,
    currying adapter, the explicit forall passthrough) shows up as a failed `dune runtest`. *)
 
-open Fennec_hunt.Prop
+open Hunt.Prop
 
 (* ── type-driven: single argument (generator + printer both derived from `int list`) ── *)
 let%prop "reversing a list twice is the identity" = fun (l : int list) ->
@@ -39,4 +39,4 @@ let%prop "a value in [0,100] clamps into [10,90]" =
     let c = max 10 (min 90 n) in
     c >= 10 && c <= 90)
 
-let () = exit (Fennec_hunt_unit.run ())
+let () = exit (Hunt_unit.run ())

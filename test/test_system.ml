@@ -2,8 +2,8 @@
    teardown reaps the WHOLE process group, so a descendant the leader forked cannot orphan.
    Self-contained: only uses sh + sleep (universally available); no python, no fennec. *)
 
-module S = Fennec_hunt.System
-let contains = Fennec_hunt.Unit.contains
+module S = Hunt.System
+let contains = Hunt.Unit.contains
 
 let pid_alive pid = try Unix.kill pid 0; true with _ -> false
 

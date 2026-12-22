@@ -1,16 +1,16 @@
-# fennec-hunt
+# hunt
 
 Testing for OCaml web apps, in pure OCaml — four independent layers in one package, no
 dependency on any framework. Import whichever a test needs.
 
-- **Inline tests** (`Fennec_hunt.Unit` / `Fennec_hunt.Prop`) — `let%test` unit assertions and
+- **Inline tests** (`Hunt.Unit` / `Hunt.Prop`) — `let%test` unit assertions and
   `let%prop` type-driven **property** tests right next to your code; run by the `unit` cut and
   stripped to nothing in a production build. Property generators + counterexample printers are
   derived from argument types (a lean [qcheck-core] layer under the hood).
-- **Http tests** (`Fennec_hunt.Http`) — hit any URL, assert on the response. No browser.
-- **Browser tests** (`Fennec_hunt.Live`) — drive a real headless Chromium over the DevTools
+- **Http tests** (`Hunt.Http`) — hit any URL, assert on the response. No browser.
+- **Browser tests** (`Hunt.Live`) — drive a real headless Chromium over the DevTools
   Protocol. No Node, no chromedriver, no Selenium.
-- **System tests** (`Fennec_hunt.System`) — a typed vocabulary for what shell scripts do
+- **System tests** (`Hunt.System`) — a typed vocabulary for what shell scripts do
   (spawn processes, run commands, watch output, poke the filesystem, probe ports), on Eio:
   argv as a list (no shell, no injection), deadline-bounded condition waits (never `sleep`),
   and total process-group teardown (no orphans). Replaces hand-rolled `.sh` integration tests.
@@ -28,13 +28,13 @@ fennec test http                  # builds + runs it, each suite against its own
 
 ```ocaml
 (* test/http/checkout_test.ml *)
-open Fennec_hunt.Http
+open Hunt.Http
 let%http "checkout" = fun () ->
   check "home is 200" (fun () -> get "/" ~expect:[ status 200 ])
 ```
 
 Each cut dir is a `-linkall` library (so dropping a file auto-registers it) plus a one-line runner
-`let () = exit (Fennec_hunt.Http.run ())`; `fennec test` builds it and runs each suite file against
+`let () = exit (Hunt.Http.run ())`; `fennec test` builds it and runs each suite file against
 its own server instance. Only a `*_test.ml` is a suite: any other module in the folder (a `form.ml`
 of moves every suite shares — sign in, lift the CSRF token, post) is a helper linked into the same
 runner and never booted on its own. See the [`fennec-cli` README](../cli/README.md) for the `fennec test` cuts.
@@ -44,16 +44,16 @@ runner yourself (see [How it works](#how-it-works) for the spawn / URL / dune-lo
 
 ## Inline tests
 
-One stanza wires a library: `(inline_tests (backend fennec-hunt.runner))` +
-`(preprocess (pps fennec-hunt.ppx))` (or `fennec.fur.ppx`). Then `let%test`, `let%test_unit` and
-`let%prop` sit beside the code they test, and a release build (`FENNEC_DROP_TESTS`) strips them.
+One stanza wires a library: `(inline_tests (backend hunt.runner))` +
+`(preprocess (pps hunt.ppx))` (or `fennec.fur.ppx`). Then `let%test`, `let%test_unit` and
+`let%prop` sit beside the code they test, and a release build (`HUNT_DROP_TESTS`) strips them.
 
 - **Each test runs once, in its own library's runner.** A test registers with its owning library;
   a `test/` executable that links the library does not re-run it (it runs only its own tests).
 - **Quiet by default**: failures in full, then one line per runner — count, total time and the three
-  slowest. `FENNEC_TEST_VERBOSE=1` (or `--verbose`) lists every test; `--grep <text>` selects by name.
+  slowest. `HUNT_VERBOSE=1` (or `--verbose`) lists every test; `--grep <text>` selects by name.
 - **Budgets**: an inline test is unit caliber, and a slow unit test is a naive one. Each
-  library-owned test must finish within `FENNEC_TEST_BUDGET_MS` (default 50 ms) of its *own* time:
+  library-owned test must finish within `HUNT_BUDGET_MS` (default 50 ms) of its *own* time:
   wall clock minus the time it waited, runnable, while other processes held the CPUs, so a loaded
   machine doesn't fail it. A test that truly needs more says why in its name:
 
@@ -70,7 +70,7 @@ A typed HTTP/1.1 client (hand-written on Eio sockets — no cohttp) with determi
 assertions. One request → one response → immediate pass/fail.
 
 ```ocaml
-open Fennec_hunt.Http
+open Hunt.Http
 
 let%http "my API" = fun () ->
   check "health" (fun () ->
@@ -89,9 +89,9 @@ let%http "my API" = fun () ->
 `fields` plus the token to `~action` (default: the page itself) — multipart with `~files`. After any
 response, `csrf_token ()` reads the token off its body for a hand-built `post`.
 
-The target is the harness-assigned instance (`FENNEC_TEST_URL`). Standalone, use the explicit form
+The target is the harness-assigned instance (`HUNT_URL`). Standalone, use the explicit form
 `hunt "my API" ~url:"http://localhost:4000" ~spawn:["./server"] @@ fun () -> …` and call
-`Fennec_hunt.Http.run ()`.
+`Hunt.Http.run ()`.
 
 - **Requests** — `get`/`post`/`put`/`patch`/`delete`/`head`/`options`, with `~headers`,
   `~host` (virtual-host testing), `~query`, `~body` / `~form` / `~json` / `~multipart` (file
@@ -120,7 +120,7 @@ A failed check is self-explaining — expected, actual, the request, and how lon
 ## Browser tests
 
 ```ocaml
-open Fennec_hunt.Live
+open Hunt.Live
 
 let%browser "adds an item to the cart" = fun page ->
   page
@@ -133,7 +133,7 @@ let%browser "adds an item to the cart" = fun page ->
 
 Each test gets a fresh isolated page; `goto "/…"` resolves against the harness-assigned instance.
 Standalone, drop the `let%browser` sugar (use `test "…" @@ fun page -> …`) and end the file with
-`let () = Fennec_hunt.Run.main_cli ~base_url:"http://localhost:8080" ()`.
+`let () = Hunt.Run.main_cli ~base_url:"http://localhost:8080" ()`.
 
 A step blocks until its condition holds or times out — you never write an explicit wait.
 On timeout the pipe short-circuits and the runner prints which step failed, the page's real
@@ -152,7 +152,7 @@ state, and how to re-run just that test.
 ## System tests
 
 ```ocaml
-module S = Fennec_hunt.System
+module S = Hunt.System
 
 let%system "the dev server frees its port when killed" = fun sb ->
   let dev = S.dev sb in                 (* spawns THIS app's `fennec dev` — typed, no env strings *)
@@ -196,5 +196,5 @@ Eio-only (OCaml 5+). Dependencies: `eio`, `yojson`, `base64`, `re`, and `tls-eio
 No cohttp, no Lwt. Browser tests need a Chromium-family browser on `PATH` (or set `CHROME`).
 A separate package precisely so a production server never links the test machinery.
 
-See the [API docs](https://anonyfox.github.io/fennec): `Fennec_hunt.Http`, `…Live`, `…Run`,
+See the [API docs](https://anonyfox.github.io/fennec): `Hunt.Http`, `…Live`, `…Run`,
 `…System`, `…Backend`, `…Driver`, `…Reporter`, `…Failure`. MIT licensed.

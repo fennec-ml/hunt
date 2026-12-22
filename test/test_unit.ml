@@ -4,13 +4,13 @@
 
 (* ──── explicit API (no ppx) ──── *)
 
-let () = Fennec_hunt_unit.test "explicit bool test" (fun () -> 1 + 1 = 2)
+let () = Hunt_unit.test "explicit bool test" (fun () -> 1 + 1 = 2)
 
-let () = Fennec_hunt_unit.test_unit "explicit unit test" (fun () ->
-  Fennec_hunt_unit.check "inner check" (List.length [1;2;3] = 3))
+let () = Hunt_unit.test_unit "explicit unit test" (fun () ->
+  Hunt_unit.check "inner check" (List.length [1;2;3] = 3))
 
-let () = Fennec_hunt_unit.test_unit "check_eq passes on equal" (fun () ->
-  Fennec_hunt_unit.check_eq "values" ~expected:"abc" ~got:"abc")
+let () = Hunt_unit.test_unit "check_eq passes on equal" (fun () ->
+  Hunt_unit.check_eq "values" ~expected:"abc" ~got:"abc")
 
 (* ──── ppx sugar (let%test / let%test_unit) ──── *)
 
@@ -19,10 +19,10 @@ let%test "ppx bool test" = 2 * 3 = 6
 let%test "ppx bool with function call" = String.length "hello" = 5
 
 let%test_unit "ppx unit test" =
-  Fennec_hunt_unit.check "inner" (42 > 0)
+  Hunt_unit.check "inner" (42 > 0)
 
 let%test_unit "ppx unit with check_eq" =
-  Fennec_hunt_unit.check_eq "string" ~expected:"abc" ~got:(String.lowercase_ascii "ABC")
+  Hunt_unit.check_eq "string" ~expected:"abc" ~got:(String.lowercase_ascii "ABC")
 
 (* ──── let%fixture: values only tests use (gone in a release build) ──── *)
 
@@ -36,4 +36,4 @@ let%test "a computing fixture is a function, called per test" = (bigger ()).item
 
 (* ──── the runner ──── *)
 
-let () = exit (Fennec_hunt_unit.run ())
+let () = exit (Hunt_unit.run ())
