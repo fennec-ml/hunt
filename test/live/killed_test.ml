@@ -1,7 +1,7 @@
 (* A runner that is killed takes everything with it. This runs the runner of these very tests, and kills it. *)
 open Hunt.System
 
-let gone pid = match Unix.kill (int_of_string pid) 0 with () -> false | exception Unix.Unix_error _ -> true
+let gone pid = not (System_test.lives (int_of_string pid))
 
 let%system "killed, with nothing left behind" = fun sb ->
   let tmp = dir sb in

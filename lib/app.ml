@@ -92,7 +92,9 @@ let wait_ready ~net ~timeout ~process (u : Url.t) ready =
   let rec wait pause =
     if is_ready () then ()
     else if match process with Some p -> not (Process.alive p) | None -> false then
-      failwith (Printf.sprintf "the app ended before it was ready%s" (evidence ()))
+      failwith
+        (Printf.sprintf "the app ended before it was ready%s%s"
+           (match Option.bind process Process.status with Some s -> ", with " ^ Process.ending s | None -> "") (evidence ()))
     else if Hunt_unit.Moment.passed () > deadline then failwith (Printf.sprintf "nothing ready at %s after %.0f s%s" (Url.origin u) timeout (evidence ()))
     else begin
       Ambient.sleep pause;

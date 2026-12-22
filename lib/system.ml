@@ -104,9 +104,7 @@ let run_cmd sb ?at_time ?env ?cwd ?stdin ?stderr ?(timeout = 120.) argv =
   Process.kill p.process;
   { status; output = output p; ms = (Hunt_unit.Moment.passed () -. started) *. 1000. }
 
-let ending = function
-  | Unix.WEXITED n -> Printf.sprintf "exit code %d" n
-  | WSIGNALED _ | WSTOPPED _ -> "a signal"
+let ending = Process.ending
 
 let succeed sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout argv =
   let r = run_cmd sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout argv in

@@ -28,6 +28,9 @@ val macos : bool Lazy.t
 (** How it ended; [None] while it runs. *)
 val status : t -> Unix.process_status option
 
+(** In words: "exit code 2", "a signal, SIGSEGV". *)
+val ending : Unix.process_status -> string
+
 val alive : t -> bool
 
 (** What it printed so far. *)

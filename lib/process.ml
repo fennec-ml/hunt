@@ -149,6 +149,12 @@ let status t =
      | exception Unix.Unix_error (Unix.EINTR, _, _) -> ());
   t.status
 
+let ending = function
+  | Unix.WEXITED n -> Printf.sprintf "exit code %d" n
+  | WSIGNALED s | WSTOPPED s ->
+    let known = [ (Sys.sigsegv, "SIGSEGV"); (Sys.sigabrt, "SIGABRT"); (Sys.sigkill, "SIGKILL"); (Sys.sigterm, "SIGTERM"); (Sys.sigbus, "SIGBUS"); (Sys.sigpipe, "SIGPIPE") ] in
+    "a signal" ^ Option.fold ~none:"" ~some:(( ^ ) ", ") (List.assoc_opt s known)
+
 let alive t = status t = None
 
 (* a wait asks again and again, and a log only ever grows *)

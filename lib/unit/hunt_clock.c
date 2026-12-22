@@ -20,6 +20,12 @@
 static volatile int64_t own = 0;
 static volatile int64_t *offset = &own; /* nanoseconds */
 
+/* The library's functions are its own: a program that links hunt has some of the same name. */
+#if defined(HUNT_PRELOADED)
+#define OURS static
+#else
+#define OURS
+
 void hunt_clock_move(int64_t ns) { *offset = ns; }
 int64_t hunt_clock_moved(void) { return *offset; }
 
@@ -33,6 +39,7 @@ int64_t hunt_clock_real(void) {
   return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 #endif
 }
+#endif
 
 #if defined(HUNT_PRELOADED)
 __attribute__((constructor)) static void hunt_clock_start(void) {
@@ -83,13 +90,13 @@ static int real(clockid_t id, struct timespec *t) {
 #endif
 }
 
-int hunt_clock_gettime(clockid_t id, struct timespec *t) {
+OURS int hunt_clock_gettime(clockid_t id, struct timespec *t) {
   int r = real(id, t);
   if (r == 0) add(id, t);
   return r;
 }
 
-int hunt_gettimeofday(struct timeval *tv, void *zone) {
+OURS int hunt_gettimeofday(struct timeval *tv, void *zone) {
   (void)zone;
   struct timespec t;
   hunt_clock_gettime(CLOCK_REALTIME, &t);
@@ -100,7 +107,7 @@ int hunt_gettimeofday(struct timeval *tv, void *zone) {
   return 0;
 }
 
-time_t hunt_time(time_t *out) {
+OURS time_t hunt_time(time_t *out) {
   struct timespec t;
   hunt_clock_gettime(CLOCK_REALTIME, &t);
   if (out != NULL) *out = t.tv_sec;

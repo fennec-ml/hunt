@@ -17,31 +17,54 @@ module Context = struct
     id : J.t;
     origins : (string, unit) Hashtbl.t;  (* where its pages have been since the last wipe *)
     mutable spoilt : bool;
-    opened : [ `Target of string | `Address of string ] Eio.Stream.t;  (* tabs that its pages opened *)
+    mutable expecting : ([ `Page of Cdp.t * string | `Address of string ] -> unit) option;  (* a test waits for a page that these open *)
   }
 
-  (* The browser tells of every new tab. Only what a hidden one opens does not come to life at all; its page says at which
+  (* The browser tells of a new tab. Only what a hidden one opens does not come to life at all; its page says at which
      address it would have. *)
   let known : (J.t, t) Hashtbl.t = Hashtbl.create 8
 
   let watch browser =
-    Cdp.on browser "Target.targetCreated" (fun p ->
-        let info = Cdp.field "targetInfo" p in
-        match Hashtbl.find_opt known (Cdp.field "browserContextId" info) with
-        | Some c when Cdp.field "type" info = `String "page" -> Eio.Stream.add c.opened (`Target (Cdp.string (Cdp.field "targetId" info)))
-        | _ -> ());
-    ignore (Cdp.call browser "Target.setDiscoverTargets" [ ("discover", `Bool true) ])
+    Cdp.on browser "Target.attachedToTarget" (fun p ->
+        if Cdp.field "waitingForDebugger" p = `Bool true then
+          let info = Cdp.field "targetInfo" p in
+          let page = Cdp.open_session ~held:true browser.connection (Cdp.string (Cdp.field "sessionId" p)) in
+          match Hashtbl.find_opt known (Cdp.field "browserContextId" info) with
+          | Some { expecting = Some arrived; _ } ->
+            Cdp.meanwhile browser (fun () ->
+                Fun.protect ~finally:(fun () -> try Cdp.release page with Cdp.Protocol_error _ -> ()) (fun () -> arrived (`Page (page, Cdp.string (Cdp.field "targetId" info)))))
+          | _ -> Cdp.meanwhile browser (fun () -> Cdp.release page))
+
+  (* From the first page that a test waits for until its context goes, the browser holds every new page at its start. It must
+     be the browser, a link to a new tab has no opener; so it holds those of all contexts, and what nobody waits for goes on
+     at once. *)
+  let holders : t list ref = ref []
+
+  let hold c on =
+    let others = List.filter (fun h -> h != c) !holders in
+    let was = List.memq c !holders in
+    holders := if on then c :: others else others;
+    if was <> on && not (List.exists (fun h -> h.browser == c.browser) others) then
+      ignore
+        (Cdp.call c.browser "Target.setAutoAttach"
+           ([ ("autoAttach", `Bool on); ("waitForDebuggerOnStart", `Bool on); ("flatten", `Bool true) ]
+            @ if on then [ ("filter", `List [ `Assoc [ ("type", `String "page") ] ]) ] else []))
+
+  let expect c arrived =
+    c.expecting <- Some arrived;
+    hold c true
 
   (* a browser would put what a test downloads into the user's own folder *)
   let downloads c how = ignore (Cdp.call c.browser "Browser.setDownloadBehavior" ([ ("browserContextId", c.id) ] @ how))
 
   let create browser =
-    let c = { browser; id = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" []); origins = Hashtbl.create 4; spoilt = false; opened = Eio.Stream.create max_int } in
+    let c = { browser; id = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" []); origins = Hashtbl.create 4; spoilt = false; expecting = None } in
     Hashtbl.replace known c.id c;
     downloads c [ ("behavior", `String "deny") ];
     c
 
   let dispose c =
+    hold c false;
     Hashtbl.remove known c.id;
     ignore (Cdp.call c.browser "Target.disposeBrowserContext" [ ("browserContextId", c.id) ])
 end
@@ -55,7 +78,7 @@ let page_script =
 
 (* What a page takes for now: the browser's time, or one that stands still, or one that goes on, so many ms from the real one; and the
    script that says so to each document. *)
-type time = Real | Stopped of { ms : float; script : J.t } | Moved of { by : float; script : J.t }
+type time = Real | Stopped of { ms : float; script : unit -> J.t } | Moved of { by : float; script : unit -> J.t }
 
 type t = {
   page : Cdp.t;
@@ -89,6 +112,7 @@ let str s : J.t = `String s
 (* ── calling into the page ── *)
 
 let await_context t =
+  Cdp.release t.page;
   let rec wait () = match t.context with Some c -> c | None -> Eio.Condition.await_no_mutex t.arrived; wait () in
   match Eio.Time.with_timeout t.clock 5. (fun () -> Ok (wait ())) with
   | Ok c -> c
@@ -187,7 +211,7 @@ let notes t = let l = List.rev t.notes in t.notes <- []; l
 let aim t selector ~timeout = until t (Some selector) ~timeout (fun ms -> js "aim" [ str selector; `Int ms ])
 
 let mouse t kind at more () =
-  ignore (Cdp.call t.page "Input.dispatchMouseEvent" ([ ("type", str kind); ("x", Cdp.field "x" at); ("y", Cdp.field "y" at) ] @ more))
+  Cdp.tell t.page "Input.dispatchMouseEvent" ([ ("type", str kind); ("x", Cdp.field "x" at); ("y", Cdp.field "y" at) ] @ more)
 
 (* the browser takes events in the order they are sent, so none has to wait for the one before *)
 let rec click t ~selector ~right ~times ~holding ~deadline =
@@ -219,9 +243,9 @@ and release t =
 
 let stroke t (k : Keys.t) =
   let send kind more () =
-    ignore
-      (Cdp.call t.page "Input.dispatchKeyEvent"
-         ([ ("type", str kind); ("key", str k.key); ("code", str k.code); ("windowsVirtualKeyCode", `Int k.number); ("modifiers", `Int k.modifiers) ] @ more))
+    
+    Cdp.tell t.page "Input.dispatchKeyEvent"
+      ([ ("type", str kind); ("key", str k.key); ("code", str k.code); ("windowsVirtualKeyCode", `Int k.number); ("modifiers", `Int k.modifiers) ] @ more)
   in
   let commands = if k.commands = [] then [] else [ ("commands", `List (List.map str k.commands)) ] in
   [ (if k.text = "" then send "rawKeyDown" commands else send "keyDown" [ ("text", str k.text); ("unmodifiedText", str k.text) ]); send "keyUp" [] ]
@@ -327,7 +351,7 @@ let move t how ~timeout =
   let over, resolve = Eio.Promise.create () in
   let go name args =
     t.moved <- Some resolve;
-    match Eio.Time.with_timeout t.clock timeout (fun () -> ignore (Cdp.call t.page name args); Ok (Eio.Promise.await over)) with
+    match Eio.Time.with_timeout t.clock timeout (fun () -> Cdp.tell t.page name args; Ok (Eio.Promise.await over)) with
     | Ok () -> Ok ()
     | Error `Timeout -> t.moved <- None; failed Nav_timeout
     | exception Cdp.Protocol_error m -> t.moved <- None; failed (Backend_error m)
@@ -357,7 +381,7 @@ let answer t event =
     note t
       (Printf.sprintf "%s %S%s" kind message
          (match kind, yes with "alert", _ -> "" | "prompt", true -> Printf.sprintf " got %S" t.typing | _, true -> " got yes" | _, false -> " got no; accept_dialogs says yes"));
-  Cdp.meanwhile t.page (fun () -> ignore (Cdp.call t.page "Page.handleJavaScriptDialog" [ ("accept", `Bool yes); ("promptText", str t.typing) ]));
+  Cdp.meanwhile t.page (fun () -> Cdp.tell t.page "Page.handleJavaScriptDialog" [ ("accept", `Bool yes); ("promptText", str t.typing) ]);
   Eio.Condition.broadcast t.arrived
 
 let within t timeout f what =
@@ -392,17 +416,21 @@ let downloading t =
 let resize t ~width ~height =
   t.size <- (width, height);
   let mobile = List.mem_assoc "mobile" t.media in
-  ignore
-    (Cdp.call t.page "Emulation.setDeviceMetricsOverride"
-       [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool mobile) ])
+  
+  Cdp.tell t.page "Emulation.setDeviceMetricsOverride"
+    [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool mobile) ]
 
-let on_new_document t source = Cdp.field "identifier" (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ])
+let on_new_document t source =
+  let answer = Cdp.send t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ] in
+  let id () = Cdp.field "identifier" (answer ()) in
+  if not t.page.held then ignore (id ());
+  id
 
-let forget t script = ignore (Cdp.call t.page "Page.removeScriptToEvaluateOnNewDocument" [ ("identifier", script) ])
-let before_load t source = ignore (on_new_document t source)
+let forget t script = Cdp.tell t.page "Page.removeScriptToEvaluateOnNewDocument" [ ("identifier", script ()) ]
+let before_load t source = let _id : unit -> J.t = on_new_document t source in ()
 
 let surround t (s : Backend.Surroundings.t) =
-  let emulate name args = ignore (Cdp.call t.page ("Emulation." ^ name) args) in
+  let emulate name args = Cdp.tell t.page ("Emulation." ^ name) args in
   let set key value = t.media <- (match value with Some v -> (key, v) :: List.remove_assoc key t.media | None -> t.media) in
   let choose a b = Option.map (fun on -> if on then a else b) in
   if s.dark <> None || s.reduced_motion <> None || s.print <> None then begin
@@ -422,16 +450,15 @@ let surround t (s : Backend.Surroundings.t) =
     s.mobile;
   Option.iter
     (fun offline ->
-      ignore (Cdp.call t.page "Network.enable" []);
-      ignore
-        (Cdp.call t.page "Network.emulateNetworkConditions"
-           [ ("offline", `Bool offline); ("latency", `Int 0); ("downloadThroughput", `Int (-1)); ("uploadThroughput", `Int (-1)) ]);
+      Cdp.tell t.page "Network.enable" [];
+      Cdp.tell t.page "Network.emulateNetworkConditions"
+        [ ("offline", `Bool offline); ("latency", `Int 0); ("downloadThroughput", `Int (-1)); ("uploadThroughput", `Int (-1)) ];
       ignore (ask t (js "connected" [ `Bool (not offline) ])))
     s.offline;
   Option.iter
     (fun hidden ->
       let say = js "hide" [ `Bool hidden ] in
-      ignore (on_new_document t say);
+      before_load t say;
       ignore (ask t say))
     s.hidden;
   Option.iter
@@ -495,8 +522,8 @@ let advance t seconds =
 
 let watch_requests t =
   let all = [ ("patterns", `List [ `Assoc [ ("urlPattern", str "*") ] ]) ] in
-  if t.back = None && t.intercepts = Intercept.none then ignore (Cdp.call t.page "Fetch.disable" [])
-  else ignore (Cdp.call t.page "Fetch.enable" (if t.back = None then Intercept.patterns t.intercepts else all))
+  if t.back = None && t.intercepts = Intercept.none then Cdp.tell t.page "Fetch.disable" []
+  else Cdp.tell t.page "Fetch.enable" (if t.back = None then Intercept.patterns t.intercepts else all)
 
 let intercept t address answer =
   t.intercepts <- Intercept.add address answer t.intercepts;
@@ -509,7 +536,7 @@ let decide t event =
       note t ("intercept raised: " ^ Hunt_unit.describe e);
       ("Fetch.failRequest", [ ("requestId", Cdp.field "requestId" event); ("errorReason", str "Failed") ])
   in
-  ignore (Cdp.call t.page name args)
+  Cdp.tell t.page name args
 
 (* without a word on which, what asks for data waits, and not what the page is made of *)
 let waits t only event =
@@ -641,33 +668,41 @@ and adopt ~headed (home : Context.t) (page : Cdp.t) target =
       | _ -> ());
   Cdp.on page "Page.windowOpen" (fun p ->
       home.spoilt <- true;
-      if Chrome.hides_tabs ~headed then Eio.Stream.add home.opened (`Address (Cdp.string (Cdp.field "url" p))));
+      if Chrome.hides_tabs ~headed then Option.iter (fun arrived -> arrived (`Address (Cdp.string (Cdp.field "url" p)))) home.expecting);
   Cdp.on page "Page.javascriptDialogOpening" (answer t);
   Cdp.on page "Page.downloadWillBegin" (fun p -> Option.iter (fun f -> f "begin" p) t.downloading);
   Cdp.on page "Page.downloadProgress" (fun p -> Option.iter (fun f -> f "progress" p) t.downloading);
   Cdp.on page "Fetch.requestPaused" (intercepted t);
-  let call name args () = ignore (Cdp.call page name args) in
+  let call name args () = Cdp.tell page name args in
   Eio.Fiber.all
     [ call "Runtime.enable" []; call "Page.enable" []; call "Page.setLifecycleEventsEnabled" [ ("enabled", `Bool true) ];
-      (fun () -> ignore (on_new_document t page_script)); call "Emulation.setFocusEmulationEnabled" [ ("enabled", `Bool true) ];
+      (fun () -> before_load t page_script); call "Emulation.setFocusEmulationEnabled" [ ("enabled", `Bool true) ];
       (fun () -> resize t ~width:1280 ~height:800); (fun () -> surround t usual) ];
   t
 
+(* A page is prepared the moment it appears: one that opens a window stands still until that may run. *)
 let opening t ~prepare =
-  while Eio.Stream.take_nonblocking t.home.opened <> None do () done;
+  let home = t.home and came = Eio.Stream.create max_int in
+  let caught f x = match f x with y -> Ok y | exception (Eio.Cancel.Cancelled _ as e) -> raise e | exception e -> Error e in
+  home.spoilt <- true;
+  Context.expect home (function
+    | `Address url -> Eio.Stream.add came (Ok (`Address url))
+    | `Page (session, target) ->
+      Eio.Stream.add came
+        (caught (fun () -> let page = adopt ~headed:true home session target in prepare page; `Page page) ()));
   fun ~timeout ->
+    Fun.protect ~finally:(fun () -> home.expecting <- None) @@ fun () ->
     within t timeout
       (fun () ->
-        t.home.spoilt <- true;
-        match Eio.Stream.take t.home.opened with
-        | `Target target ->
-          let page = adopt ~headed:true t.home (Cdp.attach t.home.browser target) target in
-          (* its document may be older than that; a second time does nothing *)
+        match Eio.Stream.take came with
+        | Error e -> raise e
+        | Ok (`Page page) ->
+          (* the empty document of a window without an address was there before; a second time does nothing *)
           ignore (ask page (page_script ^ "true"));
-          prepare page;
           page
-        | `Address url ->
-          let page = create ~headed:false t.home in
+        | Ok (`Address url) ->
+          home.expecting <- None;
+          let page = create ~headed:false home in
           prepare page;
           ignore (navigate page ~url ~timeout);
           page)
@@ -689,10 +724,10 @@ and dispose t =
   Context.dispose t.home
 
 let wipe t =
-  let origin o () = ignore (Cdp.call t.page "Storage.clearDataForOrigin" [ ("origin", str o); ("storageTypes", str "all") ]) in
+  let origin o () = Cdp.tell t.page "Storage.clearDataForOrigin" [ ("origin", str o); ("storageTypes", str "all") ] in
   Eio.Fiber.all
     ((fun () -> ignore (Cdp.call t.home.browser "Storage.clearCookies" [ ("browserContextId", t.home.id) ]))
-    :: (fun () -> ignore (Cdp.call t.page "Network.clearBrowserCache" []))
+    :: (fun () -> Cdp.tell t.page "Network.clearBrowserCache" [])
     :: List.map origin (List.of_seq (Hashtbl.to_seq_keys t.home.origins)));
   Hashtbl.reset t.home.origins
 
