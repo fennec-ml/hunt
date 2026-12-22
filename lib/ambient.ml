@@ -20,12 +20,12 @@ let rec until ~deadline ~interval f =
   | v -> v
   | exception (Eio.Cancel.Cancelled _ as e) -> raise e
   | exception e ->
-    if Unix.gettimeofday () >= deadline then raise e;
+    if Hunt_unit.Moment.passed () >= deadline then raise e;
     sleep interval;
     until ~deadline ~interval f
 
 let eventually ?(within = 5.) ?(interval = 0.05) f =
-  try until ~deadline:(Unix.gettimeofday () +. within) ~interval f
+  try until ~deadline:(Hunt_unit.Moment.passed () +. within) ~interval f
   with (Failure _ | Hunt_unit.Check_failed _) as e ->
     failwith (Printf.sprintf "still not so after %.1f s: %s" within (Hunt_unit.describe e))
 

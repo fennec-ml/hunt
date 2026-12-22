@@ -133,6 +133,9 @@ module Surroundings = struct
   }
 end
 
+(** An app's time of day: how many nanoseconds from the real one, and to let it go on by so many seconds. *)
+type app_clock = { ahead : unit -> int; advance : float -> unit }
+
 module type S = sig
   type t
   type 'a outcome := ('a, Diag.t) result
@@ -186,6 +189,9 @@ module type S = sig
 
   (** Stop the clock of the documents opened from now on. *)
   val at_time : t -> string -> unit outcome
+
+  (** The clock of the documents opened from now on goes on so many nanoseconds from the real one. *)
+  val move_clock : t -> int -> unit
 
   val advance : t -> float -> unit outcome
 

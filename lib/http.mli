@@ -47,6 +47,10 @@ val client : ?at:string -> ?endpoint:string -> ?host:string -> ?headers:(string 
 
 val as_ : client -> (unit -> 'a) -> 'a
 
+(** The app's clock goes on by so many seconds, for all that the tests of this file still ask: [advance 3600.] and the login has
+    run out. For an app started with [~at_time] ({!App.command}). *)
+val advance : float -> unit
+
 (** {1 Requests}
 
     A path goes to the app; a whole address, [http://…], goes there. [endpoint] names another address of an app that has

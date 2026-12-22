@@ -3,11 +3,11 @@
 module Make (B : Backend.S) : sig
   include Steps.PAGE
 
-    (** What the steps drive. [trace] will have the steps, the last first; [prepare] is done to it, and to every page that comes
+    (** What the steps drive. [trace] will have the steps, the last first; [app_clock] is the app's, which its pages share; [prepare] is done to it, and to every page that comes
         of it; [pictures] is the folder {!picture} writes to. *)
     val page :
       ?trace:Failure.step list ref -> backend:B.t -> now:(unit -> float) -> ?base_url:string -> ?endpoints:(string * string) list ->
-      ?pictures:string -> ?prepare:(page -> page) -> timeout:float -> unit -> page
+      ?pictures:string -> ?app_clock:Backend.app_clock -> ?prepare:(page -> page) -> timeout:float -> unit -> page
 
     val backend : page -> B.t
 

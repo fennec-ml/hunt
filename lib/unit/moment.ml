@@ -44,9 +44,12 @@ let time s =
     day +. float_of_int (((h * 60) + min - zone) * 60 + sec) +. part
   end
 
+let passed () = float_of_int (Sys_stubs.now_ns ()) *. 1e-9
+
 (* ── being there ── *)
 
-let offset_to t = int_of_float (t *. 1e6) * 1000 - Sys_stubs.real_ns ()
+let real_ns = Sys_stubs.real_ns
+let offset_to t = int_of_float (t *. 1e6) * 1000 - real_ns ()
 
 let from_environment = lazy (Option.map time (Env.get "HUNT_NOW"))
 

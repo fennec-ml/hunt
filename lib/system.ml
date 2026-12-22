@@ -35,10 +35,10 @@ let with_edit sb p transform f =
 (* ── waiting ── *)
 
 let wait ~timeout ~what cond =
-  let deadline = Unix.gettimeofday () +. timeout in
+  let deadline = Hunt_unit.Moment.passed () +. timeout in
   let rec go pause =
     if not (cond ()) then
-      if Unix.gettimeofday () > deadline then raise (Timeout (Printf.sprintf "%s: not within %g s" (what ()) timeout))
+      if Hunt_unit.Moment.passed () > deadline then raise (Timeout (Printf.sprintf "%s: not within %g s" (what ()) timeout))
       else begin
         Ambient.sleep pause;
         go (Float.min 0.05 (pause *. 1.5))
@@ -72,19 +72,21 @@ let signal p s = Process.signal p.process s
 
 type input = Process.input = Nothing | Text of string | Pipe | Terminal
 
-let spawn sb ?env ?cwd ?input ?stderr argv =
+let spawn sb ?at_time ?env ?cwd ?input ?stderr argv =
   sb.count <- sb.count + 1;
   let log = Filename.concat sb.dir (Printf.sprintf ".process-%d.log" sb.count) in
-  let p = { process = Process.start ?env ~cwd:(Option.fold ~none:sb.dir ~some:(path sb) cwd) ?input ?errors:(Option.map (path sb) stderr) ~log argv } in
+  let p = { process = Process.start ?at_time ?env ~cwd:(Option.fold ~none:sb.dir ~some:(path sb) cwd) ?input ?errors:(Option.map (path sb) stderr) ~log argv } in
   sb.processes <- p :: sb.processes;
   p
 
 let send p = Process.send p.process
 let close_input p = Process.close_input p.process
+let advance p seconds = Process.advance p.process seconds
 let stop p = Process.stop ~sleep:Ambient.sleep p.process
 
 let wait_exit p ?(timeout = 30.) () =
   wait ~timeout ~what:(fun () -> command p ^ " to end") (fun () -> not (alive p));
+  Process.clock_arrived p.process;
   Option.get (Process.status p.process)
 
 (* a wait on what a process does is over when the process is *)
@@ -95,24 +97,24 @@ let wait_process p ~timeout ~what cond =
 let wait_output p ?(timeout = 10.) text = wait_process p ~timeout ~what:(fun () -> Printf.sprintf "%S in its output" text) (fun () -> contains (output p) text)
 let wait_ready p ~port ?(timeout = 30.) () = wait_process p ~timeout ~what:(fun () -> Printf.sprintf "listening on port %d" port) (fun () -> port_open port)
 
-let run_cmd sb ?env ?cwd ?stdin ?stderr ?(timeout = 120.) argv =
-  let started = Unix.gettimeofday () in
-  let p = spawn sb ?env ?cwd ?input:(Option.map (fun s -> Text s) stdin) ?stderr argv in
+let run_cmd sb ?at_time ?env ?cwd ?stdin ?stderr ?(timeout = 120.) argv =
+  let started = Hunt_unit.Moment.passed () in
+  let p = spawn sb ?at_time ?env ?cwd ?input:(Option.map (fun s -> Text s) stdin) ?stderr argv in
   let status = wait_exit p ~timeout () in
   Process.kill p.process;
-  { status; output = output p; ms = (Unix.gettimeofday () -. started) *. 1000. }
+  { status; output = output p; ms = (Hunt_unit.Moment.passed () -. started) *. 1000. }
 
 let ending = function
   | Unix.WEXITED n -> Printf.sprintf "exit code %d" n
   | WSIGNALED _ | WSTOPPED _ -> "a signal"
 
-let succeed sb ?env ?cwd ?stdin ?stderr ?timeout argv =
-  let r = run_cmd sb ?env ?cwd ?stdin ?stderr ?timeout argv in
+let succeed sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout argv =
+  let r = run_cmd sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout argv in
   if r.status <> WEXITED 0 then failwith (Printf.sprintf "%s: %s" (String.concat " " argv) (ending r.status));
   r.output
 
-let refuse sb ?env ?cwd ?stdin ?stderr ?timeout ?code argv =
-  let r = run_cmd sb ?env ?cwd ?stdin ?stderr ?timeout argv in
+let refuse sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout ?code argv =
+  let r = run_cmd sb ?at_time ?env ?cwd ?stdin ?stderr ?timeout argv in
   (match r.status, code with
    | WEXITED n, None when n <> 0 -> ()
    | WEXITED n, Some c when n = c -> ()
@@ -158,15 +160,15 @@ let evidence sb =
 
 let register ~manual case body =
   Scenario.add ~tier ~manual ~needs_app:false case (fun w _ section ->
-      let started = Unix.gettimeofday () in
+      let started = Hunt_unit.Moment.passed () in
       let sb = { dir = Filename.temp_dir ~temp_dir:(Lazy.force base) "hunt-" ""; processes = []; count = 0 } in
       let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if not keep then Process.remove sb.dir in
       match Scenario.limited w case ~default:300. (fun () -> body sb) with
       | () ->
         finish ~keep:false;
-        Reporter.case section ~tier ~case ~ms:((Unix.gettimeofday () -. started) *. 1000.) Passed
+        Reporter.case section ~tier ~case ~ms:((Hunt_unit.Moment.passed () -. started) *. 1000.) Passed
       | exception e ->
-        let ms = (Unix.gettimeofday () -. started) *. 1000. in
+        let ms = (Hunt_unit.Moment.passed () -. started) *. 1000. in
         let skipped = match e with Hunt_unit.Skipped why -> Some why | _ -> None in
         let keep = skipped = None && Hunt_unit.Env.on "HUNT_KEEP_FAILED" in
         let why = match e with Timeout m -> m | e -> Scenario.explain e in

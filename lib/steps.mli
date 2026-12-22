@@ -269,7 +269,8 @@ module type PAGE = sig
   val at_time : string -> page -> page
 
   (** Move it on by so many seconds. What the page meant to do in that time, it does now: [advance 3600.] signs out an idle
-      user. After {!at_time}. *)
+      user. After {!at_time}, or with an app started [~at_time], whose clock goes on with it. Cookies that end
+      after some time grow older too. *)
   val advance : float -> page -> page
 
   (** What differs from one visitor to the next, for this page from here on:

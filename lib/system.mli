@@ -66,16 +66,17 @@ type result = { status : Unix.process_status; output : string;  (** stdout and s
 
 (** Run to the end, at most [timeout] seconds (default 120). [env] goes over the inherited environment; [cwd] is the
     sandbox by default. It reads [stdin], or nothing. With [stderr] what it says there goes to that file, as [2>errors.txt]
-    does, and [output] is stdout alone. *)
-val run_cmd : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> result
+    does, and [output] is stdout alone. With [at_time], ["2026-12-31"] or ["2026-12-31T23:59"], it is then for the program, and
+    goes on from there. *)
+val run_cmd : sandbox -> ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> result
 
 (** {!run_cmd} that must exit 0; its output. *)
 val succeed :
-  sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> string
+  sandbox -> ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> string list -> string
 
 (** {!run_cmd} that must not: any exit code but 0, or this [code]; its output. *)
 val refuse :
-  sandbox -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> ?code:int -> string list -> string
+  sandbox -> ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?stdin:string -> ?stderr:string -> ?timeout:float -> ?code:int -> string list -> string
 
 (** {1 Programs that keep running} *)
 
@@ -85,7 +86,7 @@ type proc
     terminal of 80 columns it does what it does for a person: asks, colours, redraws. *)
 type input = Nothing | Text of string | Pipe | Terminal
 
-val spawn : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?stderr:string -> string list -> proc
+val spawn : sandbox -> ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?stderr:string -> string list -> proc
 
 (** Type this:
     {[
@@ -94,6 +95,10 @@ val spawn : sandbox -> ?env:(string * string) list -> ?cwd:string -> ?input:inpu
       send p "dune\n"
     ]} *)
 val send : proc -> string -> unit
+
+(** The time of day goes on by so many seconds, for a program started with [at_time]: what it would do in an hour, if it looks at
+    the clock again. *)
+val advance : proc -> float -> unit
 
 (** Nothing more will come; in a terminal, Control-D. *)
 val close_input : proc -> unit

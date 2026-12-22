@@ -16,13 +16,13 @@ let ended t = failwith ("the response ended" ^ if t.unread = "" then "" else ", 
 
 (* until [take] finds what it wants in what is unread; at the end, [finally] *)
 let until ?(within = 5.) ~what ~finally t take =
-  let deadline = Unix.gettimeofday () +. within in
+  let deadline = Hunt_unit.Moment.passed () +. within in
   let rec go () =
     match take t.unread with
     | Some (v, used) -> t.unread <- String.sub t.unread used (String.length t.unread - used); v
     | None when t.over -> finally t
     | None -> (
-      let left = Float.max 0. (deadline -. Unix.gettimeofday ()) in
+      let left = Float.max 0. (deadline -. Hunt_unit.Moment.passed ()) in
       match Eio.Fiber.first (fun () -> Some (Eio.Stream.take t.coming)) (fun () -> Eio_unix.sleep left; None) with
       | Some (Some s) -> t.unread <- t.unread ^ s; go ()
       | Some None -> t.over <- true; go ()

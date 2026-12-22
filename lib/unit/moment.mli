@@ -4,6 +4,9 @@
     otherwise. *)
 val time : string -> float
 
+(** Seconds on a clock that only measures, which nothing moves: for limits, and how long something took. *)
+val passed : unit -> float
+
 (** Run it at that time; the clock goes on from there. *)
 val at_time : string -> (unit -> 'a) -> 'a
 
@@ -12,6 +15,9 @@ val from_environment : float option Lazy.t
 
 (** Be there from now on. *)
 val start : unit -> unit
+
+(** The machine's time of day, moved or not, in nanoseconds since 1970. *)
+val real_ns : unit -> int
 
 (** How far a clock is from the real one that shows this now, in nanoseconds. *)
 val offset_to : float -> int

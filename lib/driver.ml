@@ -14,6 +14,7 @@ module Make (B : Backend.S) = struct
     who : string;               (* the user this page is in a multi-page test ([another]); "" = the first *)
     timeout : float;            (* per-step wait budget, seconds *)
     pictures : string option;   (* the folder for [picture] *)
+    app_clock : Backend.app_clock option; (* the app's time, if it has one of its own: its pages' too *)
     prepare : page -> page;     (* what every page starts with *)
     trace : Failure.step list ref; (* executed steps, most-recent first (reversed) *)
   }
@@ -55,6 +56,7 @@ module Make (B : Backend.S) = struct
   (* the steps every page starts with are in the report only if one fails *)
   let prepared p =
     let before = !(p.trace) in
+    Option.iter (fun (c : Backend.app_clock) -> B.move_clock p.backend (c.ahead ())) p.app_clock;
     let p' = p.prepare p in
     p.trace := before;
     { p' with who = p.who; scope = p.scope }
@@ -208,7 +210,7 @@ module Make (B : Backend.S) = struct
   let resize width height p = record p ~label:(Printf.sprintf "resize %d %d" width height) (fun () -> B.resize p.backend ~width ~height; Ok ())
   let at_time time p = record p ~label:(Printf.sprintf "at_time %s" (q time)) (fun () -> B.at_time p.backend time)
 
-  let advance seconds p = record p ~label:(Printf.sprintf "advance %g" seconds) (fun () -> B.advance p.backend seconds)
+  let advance seconds p = record p ~label:(Printf.sprintf "advance %g" seconds) (fun () -> Option.iter (fun (c : Backend.app_clock) -> c.advance seconds) p.app_clock; B.advance p.backend seconds)
 
   let surroundings ?dark ?reduced_motion ?print ?mobile ?offline ?hidden ?locale ?timezone ?location ?(allow = []) p =
     record p ~label:"surroundings" (fun () ->
@@ -260,8 +262,8 @@ module Make (B : Backend.S) = struct
   let eval js p = ignore (B.eval p.backend js); p
   let eval_get js p = B.eval p.backend js
 
-  let page ?(trace = ref []) ~backend ~now ?(base_url = "") ?(endpoints = []) ?pictures ?(prepare = Fun.id) ~timeout () =
-    prepared { backend; now; base_url; endpoints; scope = ""; who = ""; timeout; trace; pictures; prepare }
+  let page ?(trace = ref []) ~backend ~now ?(base_url = "") ?(endpoints = []) ?pictures ?app_clock ?(prepare = Fun.id) ~timeout () =
+    prepared { backend; now; base_url; endpoints; scope = ""; who = ""; timeout; trace; pictures; app_clock; prepare }
 
   let backend p = p.backend
   let trace p = List.rev !(p.trace)

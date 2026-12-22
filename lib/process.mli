@@ -3,14 +3,25 @@
 
 type writer = No_writer | To_pipe of Unix.file_descr | To_terminal of Unix.file_descr * bool Atomic.t
 
-type t = { pid : int; argv : string list; log : string; mutable input : writer; mutable status : Unix.process_status option; mutable read : string }
+type clock
+type t = { clock : clock option; pid : int; argv : string list; log : string; mutable input : writer; mutable status : Unix.process_status option; mutable read : string }
 
 (** What it reads: nothing, this text, or what {!send} gives it, through a pipe or a terminal (then its output goes there too). *)
 type input = Nothing | Text of string | Pipe | Terminal
 
-(** Start a command. [env] goes over the inherited environment; stdout and stderr go to [log], stderr to [errors] if given. Raises
+(** Start a command. [at_time] is what it takes for now, as in {!Hunt_unit.at_time}, else
+    what [HUNT_NOW] says. [env] goes over the inherited environment; stdout and stderr go to [log], stderr to [errors] if given. Raises
     [Failure] when it cannot be started. *)
-val start : ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?errors:string -> log:string -> string list -> t
+val start : ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?errors:string -> log:string -> string list -> t
+
+(** Its time of day goes on by so many seconds. Raises [Failure] when it has this machine's. *)
+val advance : t -> float -> unit
+
+(** How far its time of day is from the real one, in nanoseconds, if it has one of its own. *)
+val moved : t -> int option
+
+(** Raises [Failure] when it was to have a clock of its own, and did not take it. Once it runs. *)
+val clock_arrived : t -> unit
 
 (** How it ended; [None] while it runs. *)
 val status : t -> Unix.process_status option

@@ -16,7 +16,7 @@ type t = {
 type section = { r : t; kept : Buffer.t option }
 
 let create ?(emit = Term.out) () =
-  { emit; started = Unix.gettimeofday (); passed = 0; failed = []; manual = 0; skipped = []; running = []; drawn = false }
+  { emit; started = Hunt_unit.Moment.passed (); passed = 0; failed = []; manual = 0; skipped = []; running = []; drawn = false }
 
 let clip n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 3)) ^ "..."
 
@@ -89,7 +89,7 @@ let manual r cases =
 let failed r = r.failed <> []
 
 let finish r =
-  let seconds = Unix.gettimeofday () -. r.started in
+  let seconds = Hunt_unit.Moment.passed () -. r.started in
   let took = if seconds < 1. then Printf.sprintf "%.0f ms" (seconds *. 1000.) else Printf.sprintf "%.1f s" seconds in
   let skipped =
     (if r.skipped = [] then [] else [ Report.skips (List.rev r.skipped) ])

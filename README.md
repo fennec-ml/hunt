@@ -99,13 +99,24 @@ HTML that a function returns: `Page.texts "li" (render cart) = [ "Pears"; "Plums
 Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.
 
+The program under test can live at another time, whatever it is written in. The pages it serves live there with it:
+
+```ocaml
+let year_end = Hunt.App.command ~at_time:"2026-12-31T23:59:30" (fun port -> …)
+
+let () = Hunt.Http.suite "the login runs out" ~app:year_end (fun () ->
+    submit "/login" [ … ];
+    advance 3600.;
+    get "/home" ~expect:[ redirect_to "/login" ])
+```
+
 A plain function gives an inline test its surroundings, and takes them back afterwards:
 
 | | |
 |---|---|
 | `at_time "2026-12-31T23:59" f` | It is then, for whatever asks for the time of day; the clock goes on from there. |
 | `with_env [ ("SHOP_URL", "…") ] f` | These environment variables. |
-| `with_dir`, `with_files [ ("a.txt", "…") ] f` | A folder of its own. |
+| `with_files [ ("a.txt", "…") ] f` | A folder of its own. |
 | `printed (fun () -> …)` | What it wrote, C code and started programs included. |
 | `raised (fun () -> …)` | The exception. |
 | `allocated f < 20`, `median_ms f < 3.` | A limit on work. Both hold on a busy machine too. |
@@ -121,7 +132,7 @@ write by hand is there:
 | `remembered "ada" login` | Log in once; every other test starts from the result. |
 | `another ~name:"bob" page` | A second user in the same test. |
 | `intercept "https://js.stripe.com/*" answer` | Answer a request yourself, or refuse it. A path alone is the app's. |
-| `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. |
+| `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. The cookies grow older with it. |
 | `surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …` | Another visitor. |
 | `unanswered (click "button=Pay" …)` | Hold back requests and socket messages, to see what a page shows until the answer comes. |
 | `hold "button=Hold to send" (…)` | The mouse stays down during these steps. |
@@ -191,7 +202,7 @@ each failure prints the command that repeats it.
 | `HUNT_VERBOSE=1`, `--verbose` | Passing tests too. |
 | `HUNT_UPDATE=1` | Accept goldens in files, and screenshots. |
 | `HUNT_SEED=7`, `HUNT_COUNT=10000` | Other values, and more of them, for properties. |
-| `HUNT_NOW=2027-03-01` | Run on another day, to find the test that only passes this year. |
+| `HUNT_NOW=2027-03-01` | Run on another day, your program and its pages too, to find the test that only passes this year. |
 | `HUNT_TZ=Europe/Berlin` | Run in another time zone. Otherwise it is UTC, whatever the machine is set to. |
 | `HUNT_REPORT=dir` | A JUnit file and a JSON-lines file for each runner. |
 | `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on, and those a test takes with `picture`. |

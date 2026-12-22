@@ -62,13 +62,13 @@ let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed ~internet () =
     | port :: path :: _ when path <> "" -> Option.map (fun port -> (port, String.trim path)) (int_of_string_opt (String.trim port))
     | _ | (exception Sys_error _) -> None
   in
-  let deadline = Unix.gettimeofday () +. 30. in
+  let deadline = Hunt_unit.Moment.passed () +. 30. in
   let rec wait () =
     match ready () with
     | Some r -> r
     | None ->
       if not (Process.alive process) then raise (No_browser (Printf.sprintf "%s ended at once:\n%s" binary (Process.tail (Process.output process))));
-      if Unix.gettimeofday () > deadline then raise (No_browser (binary ^ " was not ready after 30 s"));
+      if Hunt_unit.Moment.passed () > deadline then raise (No_browser (binary ^ " was not ready after 30 s"));
       Ambient.sleep 0.005;
       wait ()
   in

@@ -10,6 +10,7 @@ type t =
       endpoints : int -> (string * string) list;
       https : bool;
       timeout : float;
+      at_time : string option;
     }
 
 type instance = { url : Url.t; endpoints : (string * string) list; process : Process.t option }
@@ -23,8 +24,8 @@ let at ?(endpoints = []) url =
   if not (is_here (Url.parse url).host) then elsewhere := true;
   Running { url; endpoints }
 
-let command ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =
-  Command { argv; env; cwd; ready; endpoints; https; timeout }
+let command ?at_time ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =
+  Command { argv; env; cwd; ready; endpoints; https; timeout; at_time }
 
 (* ── the contract with a harness ── *)
 
@@ -58,7 +59,7 @@ let answers net (u : Url.t) path =
   | exception _ -> false
 
 let wait_ready ~net ~timeout ~process (u : Url.t) ready =
-  let deadline = Unix.gettimeofday () +. timeout in
+  let deadline = Hunt_unit.Moment.passed () +. timeout in
   let evidence () = match process with Some p -> "\n" ^ Process.tail (Process.output p) | None -> "" in
   let is_ready () =
     match ready, process with
@@ -70,7 +71,7 @@ let wait_ready ~net ~timeout ~process (u : Url.t) ready =
     if is_ready () then ()
     else if match process with Some p -> not (Process.alive p) | None -> false then
       failwith (Printf.sprintf "the app ended before it was ready%s" (evidence ()))
-    else if Unix.gettimeofday () > deadline then failwith (Printf.sprintf "nothing ready at %s after %.0f s%s" (Url.origin u) timeout (evidence ()))
+    else if Hunt_unit.Moment.passed () > deadline then failwith (Printf.sprintf "nothing ready at %s after %.0f s%s" (Url.origin u) timeout (evidence ()))
     else begin
       Ambient.sleep pause;
       wait (Float.min 0.05 (pause *. 1.5))
@@ -86,16 +87,24 @@ let with_instance ?(timeout = 30.) app f =
     let url = Url.parse url in
     wait_ready ~net ~timeout ~process:None url Listening;
     f { url; endpoints; process = None }
-  | Command { argv; env; cwd; ready; endpoints; https; timeout } ->
+  | Command { argv; env; cwd; ready; endpoints; https; timeout; at_time } ->
     let port = Ambient.free_port () in
     let log = Filename.temp_file "hunt-app-" ".log" in
-    let process = Process.start ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
+    let process = Process.start ?at_time ~env:(("PORT", string_of_int port) :: env port) ?cwd ~log (argv port) in
     Fun.protect
       ~finally:(fun () -> Process.kill process; try Sys.remove log with Sys_error _ -> ())
       (fun () ->
         let url = Url.parse (Url.local ~https port) in
         wait_ready ~net ~timeout ~process:(Some process) url ready;
+        Process.clock_arrived process;
         f { url; endpoints = endpoints port; process = Some process })
+
+let moved instance = Option.bind instance.process Process.moved
+
+let advance instance seconds =
+  match instance.process with
+  | Some p -> Process.advance p seconds
+  | None -> failwith "this app was not started here, so its clock is not ours to move"
 
 let is_started = function Command _ -> true | Running _ -> false
 

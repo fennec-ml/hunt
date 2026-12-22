@@ -87,11 +87,11 @@ let always steps = let before = !start in start := fun page -> steps (before pag
 (* one try, on a page of its own *)
 let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance option) body : Failure.t option =
   with_page w ~window:(Hunt_unit.contains case.name "[window]") @@ fun backend ->
-  let clock = Eio.Stdenv.clock w.env in
   let base_url, endpoints = match app with Some a -> (Url.origin a.url ^ a.url.path, a.endpoints) | None -> ("", []) in
   let trace = ref [] in
+  let app_clock = Option.bind app (fun a -> Option.map (fun _ -> { Backend.ahead = (fun () -> Option.get (App.moved a)); advance = App.advance a }) (App.moved a)) in
   let page () =
-    page ~trace ~backend ~now:(fun () -> Eio.Time.now clock) ~base_url ~endpoints ?pictures:w.options.screenshots ~prepare:!start
+    page ~trace ~backend ~now:Hunt_unit.Moment.passed ~base_url ~endpoints ?pictures:w.options.screenshots ~prepare:!start ?app_clock
       ~timeout:(Option.value w.options.timeout ~default:5.) ()
   in
   let failed kind =
@@ -107,9 +107,9 @@ let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance opt
 
 let register ?app (case : Hunt_unit.case) body =
   Scenario.add ~tier ~warm ?app case (fun w app section ->
-      let started = Unix.gettimeofday () in
+      let started = Hunt_unit.Moment.passed () in
       let rec tries left = match attempt w case app body with Some _ when left > 0 -> tries (left - 1) | outcome -> outcome in
-      let report outcome = Reporter.case section ~tier ~case ~ms:((Unix.gettimeofday () -. started) *. 1000.) outcome in
+      let report outcome = Reporter.case section ~tier ~case ~ms:((Hunt_unit.Moment.passed () -. started) *. 1000.) outcome in
       match tries w.options.retries with
       | None -> report Passed
       | Some failure -> report (Failed (Failure.render ~color:(Hunt_unit.Term.caps ()).color failure))

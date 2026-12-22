@@ -35,11 +35,11 @@ let close t =
   end
 
 let await ?(within = 5.) t n =
-  let deadline = Unix.gettimeofday () +. within in
+  let deadline = Hunt_unit.Moment.passed () +. within in
   let rec wait () =
     let got = received t in
     if List.length got >= n then got
-    else if Unix.gettimeofday () > deadline then failwith (Printf.sprintf "%s received %d of %d within %.0f s" (url t) (List.length got) n within)
+    else if Hunt_unit.Moment.passed () > deadline then failwith (Printf.sprintf "%s received %d of %d within %.0f s" (url t) (List.length got) n within)
     else (Ambient.sleep 0.005; wait ())
   in
   wait ()

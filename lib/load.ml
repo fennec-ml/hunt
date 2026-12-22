@@ -12,25 +12,25 @@ let summarize ~seconds ~errors ~first_error times =
 
 let run ?(clients = 10) ?calls ?seconds ?(client = fun work -> work ()) f =
   let calls = match calls, seconds with Some n, _ -> n | None, Some _ -> max_int | None, None -> 1000 in
-  let started = Unix.gettimeofday () in
+  let started = Hunt_unit.Moment.passed () in
   let deadline = match seconds with Some s -> started +. s | None -> infinity in
   let left = ref calls and times = ref [] and errors = ref 0 and first_error = ref None in
   let rec work () =
-    if !left > 0 && Unix.gettimeofday () < deadline then begin
+    if !left > 0 && Hunt_unit.Moment.passed () < deadline then begin
       decr left;
-      let t0 = Unix.gettimeofday () in
+      let t0 = Hunt_unit.Moment.passed () in
       (try f () with
        | Eio.Cancel.Cancelled _ as e -> raise e
        | e ->
          incr errors;
          if !first_error = None then first_error := Some (Hunt_unit.describe e));
-      times := ((Unix.gettimeofday () -. t0) *. 1000.) :: !times;
+      times := ((Hunt_unit.Moment.passed () -. t0) *. 1000.) :: !times;
       Eio.Fiber.yield ();
       work ()
     end
   in
   Ambient.run (fun _ -> Eio.Fiber.all (List.init (max 1 clients) (fun _ () -> client work)));
-  summarize ~seconds:(Unix.gettimeofday () -. started) ~errors:!errors ~first_error:!first_error !times
+  summarize ~seconds:(Hunt_unit.Moment.passed () -. started) ~errors:!errors ~first_error:!first_error !times
 
 let to_string t =
   Printf.sprintf "%d calls in %.2f s, %.0f per second; p50 %.2f ms, p95 %.2f ms, p99 %.2f ms, slowest %.2f ms%s" t.calls t.seconds t.per_second t.p50 t.p95

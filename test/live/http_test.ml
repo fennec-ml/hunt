@@ -41,6 +41,9 @@ let%http "several who ask" = fun () ->
   get "/home" ~expect:[ redirect_to "/login" ];
   as_ ada (fun () -> get "/logout"; get "/home" ~expect:[ redirect_to "/login" ])
 
+let%http "a cookie" = fun () -> get "/remember" ~expect:[ has_cookie "session" ]; assert (cookie_opt "session" = Some "1")
+let%http "is not the next test's" = fun () -> assert (cookie_opt "session" = None)
+
 let%http "an answer that goes on" = fun () ->
   let is what expected got = Hunt.Unit.check_eq what ~expected ~got in
   stream "/events" (fun s ->

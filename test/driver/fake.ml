@@ -133,6 +133,7 @@ let downloading = nothing
 let dialog w _ = nothing w
 let answer_dialogs _ ~yes:_ ~text:_ = ()
 let surround _ _ = ()
+let move_clock _ _ = ()
 let advance _ _ = Ok ()
 let intercept _ _ _ = ()
 let hold_back w _ = w.said <- "held back" :: w.said

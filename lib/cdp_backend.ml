@@ -53,6 +53,10 @@ let page_script =
     (json (`Assoc (List.map (fun (role, css) -> (role, `String css)) Hunt_unit.Selector.roles)))
     (json (`List (List.map (fun r -> `String r) Hunt_unit.Selector.holds_others)))
 
+(* What a page takes for now: the browser's time, or one that stands still, or one that goes on, so many ms from the real one; and the
+   script that says so to each document. *)
+type time = Real | Stopped of { ms : float; script : J.t } | Moved of { by : float; script : J.t }
+
 type t = {
   page : Cdp.t;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
@@ -62,6 +66,7 @@ type t = {
   loaded : (string, unit) Hashtbl.t;  (* loader ids whose load event fired *)
   waiting : (string, unit Eio.Promise.u) Hashtbl.t;
   home : Context.t;
+  mutable time : time;
   mutable siblings : t list;
   mutable moved : unit Eio.Promise.u option;  (* what reload and the history wait for *)
   mutable downloading : (string -> Cdp.J.t -> unit) option;
@@ -186,7 +191,7 @@ let mouse t kind at more () =
 
 (* the browser takes events in the order they are sent, so none has to wait for the one before *)
 let rec click t ~selector ~right ~times ~holding ~deadline =
-  Result.bind (aim t selector ~timeout:(deadline -. Eio.Time.now t.clock)) @@ fun r ->
+  Result.bind (aim t selector ~timeout:(deadline -. Hunt_unit.Moment.passed ())) @@ fun r ->
   let at = Cdp.field "at" r in
   let held = [ ("modifiers", `Int holding) ] in
   let press n =
@@ -194,7 +199,7 @@ let rec click t ~selector ~right ~times ~holding ~deadline =
     [ mouse t "mousePressed" at button; mouse t "mouseReleased" at button ]
   in
   Eio.Fiber.all (mouse t "mouseMoved" at held :: List.concat (List.init times (fun i -> press (i + 1))));
-  if act t (js "landed" []) = `Bool false && Eio.Time.now t.clock < deadline then click t ~selector ~right ~times ~holding ~deadline
+  if act t (js "landed" []) = `Bool false && Hunt_unit.Moment.passed () < deadline then click t ~selector ~right ~times ~holding ~deadline
   else begin
     (match Cdp.field "of" r with `Int n when n > 1 -> note t (Printf.sprintf "%d match; it was the first that can be seen" n) | _ -> ());
     Ok ()
@@ -202,11 +207,11 @@ let rec click t ~selector ~right ~times ~holding ~deadline =
 
 (* the button goes down like that of a click, and stays there *)
 let rec hold t ~selector ~deadline =
-  Result.bind (aim t selector ~timeout:(deadline -. Eio.Time.now t.clock)) @@ fun r ->
+  Result.bind (aim t selector ~timeout:(deadline -. Hunt_unit.Moment.passed ())) @@ fun r ->
   let at = Cdp.field "at" r and button = [ ("button", str "left"); ("clickCount", `Int 1) ] in
   Eio.Fiber.all [ mouse t "mouseMoved" at []; mouse t "mousePressed" at button ];
   t.held <- Some at;
-  if act t (js "landed" []) = `Bool false && Eio.Time.now t.clock < deadline then (release t; hold t ~selector ~deadline) else Ok ()
+  if act t (js "landed" []) = `Bool false && Hunt_unit.Moment.passed () < deadline then (release t; hold t ~selector ~deadline) else Ok ()
 
 and release t =
   let up at = try mouse t "mouseReleased" at [ ("button", str "left"); ("clickCount", `Int 1) ] () with Cdp.Protocol_error _ -> () in
@@ -232,8 +237,8 @@ let refusal selector r value : (unit, Diag.t) result =
   | _ -> Ok ()
 
 let act t ~selector (action : Action.t) ~timeout =
-  let deadline = Eio.Time.now t.clock +. timeout in
-  let left () = deadline -. Eio.Time.now t.clock in
+  let deadline = Hunt_unit.Moment.passed () +. timeout in
+  let left () = deadline -. Hunt_unit.Moment.passed () in
   let ( let* ) = Result.bind in
   let ready () = wait t (Action.needs selector action) ~timeout in
   let on_page name args = ignore (act t (js name (str selector :: args))); Ok () in
@@ -393,6 +398,7 @@ let resize t ~width ~height =
 
 let on_new_document t source = Cdp.field "identifier" (Cdp.call t.page "Page.addScriptToEvaluateOnNewDocument" [ ("source", str source) ])
 
+let forget t script = ignore (Cdp.call t.page "Page.removeScriptToEvaluateOnNewDocument" [ ("identifier", script) ])
 let before_load t source = ignore (on_new_document t source)
 
 let surround t (s : Backend.Surroundings.t) =
@@ -443,13 +449,45 @@ let surround t (s : Backend.Surroundings.t) =
       (Cdp.call t.home.browser "Browser.grantPermissions" [ ("permissions", `List (List.map str allow)); ("browserContextId", t.home.id) ])
   end
 
+let cookies t = match Cdp.field "cookies" (Cdp.call t.home.browser "Storage.getCookies" [ ("browserContextId", t.home.id) ]) with `List l -> l | _ -> []
+let set_cookies t l = ignore (Cdp.call t.home.browser "Storage.setCookies" [ ("cookies", `List l); ("browserContextId", t.home.id) ])
+
+(* so many seconds less to live; the browser forgets those whose time is up *)
+let age_cookies t seconds =
+  let older c = match c with
+    | `Assoc fields -> (
+      match List.assoc_opt "expires" fields with
+      | Some ((`Int _ | `Float _) as e) when J.Util.to_number e > 0. -> Some (`Assoc (("expires", `Float (Float.max 1. (J.Util.to_number e -. seconds))) :: List.remove_assoc "expires" fields))
+      | _ -> None)
+    | _ -> None
+  in
+  match List.filter_map older (cookies t) with [] -> () | l -> set_cookies t l
+
+(* the clock of the documents opened from now on *)
+let set_time t time =
+  let was = t.time in
+  let script clock = on_new_document t (js "clock" clock) in
+  t.time <- (match time with
+    | `Real -> Real
+    | `Stopped ms -> Stopped { ms; script = script [ `Float ms; `Bool false ] }
+    | `Moved by -> Moved { by; script = script [ `Float by; `Bool true ] });
+  match was with Real -> () | Stopped { script; _ } | Moved { script; _ } -> forget t script
+
 let at_time t time =
   match ask t (Printf.sprintf "new Date(%s).getTime()" (J.to_string (str time))) with
-  | (`Int _ | `Float _ | `Intlit _) as ms -> ignore (on_new_document t (js "clock" [ ms ])); Ok ()
+  | (`Int _ | `Float _ | `Intlit _) as ms -> set_time t (`Stopped (Yojson.Safe.Util.to_number ms)); Ok ()
   | _ -> failed (Unknown (Printf.sprintf "%S is not a time; write it like 2026-01-02T09:00:00Z" time))
 
+let move_clock t ns = set_time t (`Moved (float_of_int ns /. 1e6))
+
 let advance t seconds =
-  match ask ~timeout:30. t (js "advance" [ `Float (seconds *. 1000.) ]) with
+  let ms = seconds *. 1000. in
+  (match t.time with
+   | Real -> ()
+   | Stopped s -> set_time t (`Stopped (s.ms +. ms))
+   | Moved m -> set_time t (`Moved (m.by +. ms)));
+  age_cookies t seconds;
+  match ask ~timeout:30. t (js "advance" [ `Float ms ]) with
   | _ -> Ok ()
   | exception Cdp.Protocol_error m -> failed (Unknown m)
 
@@ -504,12 +542,9 @@ let clipboard t = Option.value (text_of (ask t (js "copied" []))) ~default:""
 
 (* ── who this is ── *)
 
-let cookies t = match Cdp.field "cookies" (Cdp.call t.home.browser "Storage.getCookies" [ ("browserContextId", t.home.id) ]) with `List l -> l | _ -> []
-
 let cookie t name =
   List.find_map (fun c -> if Cdp.field "name" c = `String name then text_of (Cdp.field "value" c) else None) (cookies t)
 
-let set_cookies t l = ignore (Cdp.call t.home.browser "Storage.setCookies" [ ("cookies", `List l); ("browserContextId", t.home.id) ])
 let set_cookie t ~url name value = set_cookies t [ `Assoc [ ("name", str name); ("value", str value); ("url", str url) ] ]
 
 type session = { cookies : J.t list; url : string; origin : string; stored : string }
@@ -524,7 +559,7 @@ let resume t s ~timeout =
       (Printf.sprintf "if (location.origin === %s) for (const [k, v] of Object.entries(%s)) localStorage.setItem(k, v)" (J.to_string (str s.origin)) s.stored)
   in
   let r = navigate t ~url:s.url ~timeout in
-  ignore (Cdp.call t.page "Page.removeScriptToEvaluateOnNewDocument" [ ("identifier", script) ]);
+  forget t script;
   r
 
 (* ── pictures ── *)
@@ -539,12 +574,12 @@ let capture t clip =
 let screenshot t = try Some (capture t `Null) with Cdp.Protocol_error _ -> None
 
 let picture t ~selector ~full ~hiding ~timeout =
-  let deadline = Eio.Time.now t.clock +. timeout in
+  let deadline = Hunt_unit.Moment.passed () +. timeout in
   let take () = capture t (ask t (js "still" (`Bool full :: List.map (function Some s -> str s | None -> `Null) [ selector; hiding ]))) in
   let rec settle before =
     let now = take () in
     if String.equal before now then Ok now
-    else if Eio.Time.now t.clock > deadline then Error (Printf.sprintf "the page kept changing for %.0f s; there is no picture to compare" timeout)
+    else if Hunt_unit.Moment.passed () > deadline then Error (Printf.sprintf "the page kept changing for %.0f s; there is no picture to compare" timeout)
     else (Eio.Time.sleep t.clock 0.03; settle now)
   in
   match settle (take ()) with
@@ -577,7 +612,7 @@ let rec create ~headed (home : Context.t) =
 and adopt ~headed (home : Context.t) (page : Cdp.t) target =
   let t =
     { page; clock = page.connection.clock; target; context = None; arrived = Eio.Condition.create (); loaded = Hashtbl.create 8;
-      waiting = Hashtbl.create 8; home; siblings = []; moved = None; downloading = None; yes = false; typing = "";
+      waiting = Hashtbl.create 8; home; time = Real; siblings = []; moved = None; downloading = None; yes = false; typing = "";
       dialogs = []; notes = []; size = (1280, 800); media = []; intercepts = Intercept.none; going = false; held = None; back = None;
       open_another = (fun () -> create ~headed (Context.create home.browser)) }
   in

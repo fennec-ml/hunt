@@ -1,7 +1,8 @@
 ; hunt: every kind of test in one library. An executable that uses it links it; a server never does, since a project's
 ; tests are its only dependents.
 ;
-; The C stub starts a program in a session of its own. page.js is what a browser test runs inside the page.
+; The C stub starts a program in a session of its own. page.js is what a browser test runs inside the page. unit/hunt_clock.c
+; goes with hunt as a library, to be loaded into the programs that tests start.
 
 (library
  (name hunt)
@@ -41,3 +42,14 @@
     (echo "let source = {js|")
     (cat %{deps})
     (echo "|js}\n")))))
+
+(rule
+ (targets hunt_clock.so)
+ (deps unit/hunt_clock.c)
+ (action
+  (run %{cc} -O2 -shared -fPIC -DHUNT_PRELOADED -o %{targets} %{deps})))
+
+(rule
+ (with-stdout-to
+  clock_library.ml
+  (run embed/embed.exe %{dep:hunt_clock.so})))

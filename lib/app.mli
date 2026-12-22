@@ -16,11 +16,15 @@ type t
 
 (** [command argv] starts [argv port] on a free port; the program also finds the port in [PORT]. Everything it
     starts ends with the tests.
+    @param at_time what it takes for now, ["2026-12-31T23:59"]; its clock goes on from there, and [advance 3600.] in an HTTP or a
+    browser test moves it on. The pages it serves have the same time. For any program that asks the system for the time, whatever
+    its language. Its own waits last as long as ever
     @param env more environment, given the port: a database of its own, a test key
     @param endpoints addresses besides the main one, by name, for a program that listens on several ports
     @param https it speaks TLS; any certificate will do
     @param timeout seconds it may take to be ready (default 30) *)
 val command :
+  ?at_time:string ->
   ?env:(int -> (string * string) list) ->
   ?cwd:string ->
   ?ready:ready ->
@@ -58,4 +62,9 @@ val decode_endpoints : string -> (string * string) list
 val from_environment : unit -> t option
 val endpoint : (string * string) list -> string -> (string, string) result
 val with_instance : ?timeout:float -> t -> (instance -> 'a) -> 'a
+
+(** How far its time of day is from the real one, in nanoseconds, if it has one of its own. *)
+val moved : instance -> int option
+
+val advance : instance -> float -> unit
 val is_started : t -> bool

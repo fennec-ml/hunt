@@ -57,9 +57,9 @@ let quiet ?(during = 0.1) t =
   | Some (Failed m) -> broke m
 
 let closed ?(within = 5.) t =
-  let deadline = Unix.gettimeofday () +. within in
+  let deadline = Hunt_unit.Moment.passed () +. within in
   let rec wait () =
-    match next ~within:(Float.max 0. (deadline -. Unix.gettimeofday ())) t with
+    match next ~within:(Float.max 0. (deadline -. Hunt_unit.Moment.passed ())) t with
     | Some (Message _) -> wait ()
     | Some (Closed (code, reason)) -> (code, reason)
     | Some (Failed m) -> broke m

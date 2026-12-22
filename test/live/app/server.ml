@@ -149,6 +149,8 @@ let answer (r : Stub.request) =
     html {|<form method=post action="/logout"></form><form method=post action="/notes?new=1"><input name=note></form><form method=post action="/tag"><input name=tag></form><form method=post action="/untag"><input name=tag></form>|}
   | "POST", ("/notes" | "/logout" | "/tag" | "/untag") -> Stub.reply r.path
   | "GET", "/shop" -> html shop
+  | "GET", "/now" -> html (Printf.sprintf {|<p id="app">%.0f</p><p id="page"></p><script>document.querySelector("#page").textContent = Math.round(Date.now() / 1000)</script>|} (Unix.time ()))
+  | _, "/remember" -> Stub.reply ~headers:[ ("Set-Cookie", "brief=1; Path=/; Max-Age=600"); ("Set-Cookie", "session=1; Path=/") ] "ok"
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
   | "GET", "/workshop" -> html workshop
   | "GET", "/desk" -> html desk

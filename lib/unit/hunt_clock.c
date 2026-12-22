@@ -2,8 +2,8 @@
    CPU) are left alone, so waits and time limits are what they were.
 
    Linked into a test program, these definitions are the ones its code calls. A program that hunt starts gets them as a library
-   loaded before its own ones (HUNT_PRELOADED), and reads the offset from the file named by HUNT_CLOCK, which the test may change at any
-   moment. */
+   loaded before its own ones (HUNT_PRELOADED), and reads the offset from the file named by HUNT_CLOCK, which the
+   test may change at any moment. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -34,15 +34,19 @@ int64_t hunt_clock_real(void) {
 #endif
 }
 
+#if defined(HUNT_PRELOADED)
 __attribute__((constructor)) static void hunt_clock_start(void) {
   const char *path = getenv("HUNT_CLOCK");
   if (path == NULL || *path == 0) return;
-  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  int fd = open(path, O_RDWR | O_CLOEXEC);
   if (fd < 0) return;
-  void *shared = mmap(NULL, sizeof(int64_t), PROT_READ, MAP_SHARED, fd, 0);
+  void *shared = mmap(NULL, 2 * sizeof(int64_t), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   close(fd);
-  if (shared != MAP_FAILED) offset = shared;
+  if (shared == MAP_FAILED) return;
+  offset = shared;
+  offset[1] = 1; /* it arrived: a system may keep libraries from a program */
 }
+#endif
 
 static int moves(clockid_t id) {
   if (id == CLOCK_REALTIME) return 1;

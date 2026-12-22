@@ -74,43 +74,8 @@ let html_attr selector name expected r =
 
 (* ── cookies ── *)
 
-let set_cookies headers =
-  List.filter_map
-    (fun (k, v) ->
-      if String.lowercase_ascii k <> "set-cookie" then None
-      else
-        let pair = match String.index_opt v ';' with Some i -> String.sub v 0 i | None -> v in
-        Option.map (fun i -> (String.trim (String.sub pair 0 i), String.trim (String.sub pair (i + 1) (String.length pair - i - 1)))) (String.index_opt pair '='))
-    headers
-
-let months = [ "jan"; "feb"; "mar"; "apr"; "may"; "jun"; "jul"; "aug"; "sep"; "oct"; "nov"; "dec" ]
-
-(* "Thu, 01 Jan 1970 00:00:00 GMT", with spaces or dashes, before now *)
-let past date =
-  match Scanf.sscanf (String.map (function '-' -> ' ' | c -> c) date) "%_s@, %d %s %d %d:%d:%d" (fun d m y h mi s -> (y, m, d, h, mi, s)) with
-  | exception (Scanf.Scan_failure _ | Failure _ | End_of_file) -> false
-  | y, m, d, h, mi, s ->
-    let t = Unix.gmtime (Unix.time ()) in
-    let month = Option.value (List.find_index (String.equal (String.lowercase_ascii m)) months) ~default:0 in
-    ((if y < 100 then 2000 + y else y), month, d, h, mi, s) <= (t.tm_year + 1900, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
-
-(* the cookies a response takes back *)
-let removed_cookies headers =
-  List.filter
-    (fun (k, v) ->
-      String.lowercase_ascii k = "set-cookie"
-      && List.exists
-           (fun a ->
-             match List.map String.trim (String.split_on_char '=' a) with
-             | [ k; n ] when String.lowercase_ascii k = "max-age" -> Option.fold ~none:false ~some:(fun n -> n <= 0) (int_of_string_opt n)
-             | [ k; date ] when String.lowercase_ascii k = "expires" -> past date
-             | _ -> false)
-           (List.tl (String.split_on_char ';' v)))
-    headers
-  |> set_cookies |> List.map fst
-
-let has_cookie name r = if not (List.mem_assoc name (set_cookies r.headers)) then fail "no cookie %S is set" name
-let no_cookie name r = if List.mem_assoc name (set_cookies r.headers) then fail "the cookie %S is set" name
+let has_cookie name r = if not (List.mem_assoc name (Jar.set_by r.headers)) then fail "no cookie %S is set" name
+let no_cookie name r = if List.mem_assoc name (Jar.set_by r.headers) then fail "the cookie %S is set" name
 
 (* ── JSON, by dotted path ── *)
 
@@ -180,14 +145,8 @@ let%test_unit "body" =
 let%test_unit "headers and cookies" =
   let r = answer ~status:302 ~headers:[ ("content-type", "application/json"); ("LOCATION", "/home?a=1"); ("Set-Cookie", "sid=a=b; Path=/; HttpOnly") ] "" in
   is_json r; header_is "Content-Type" "application/json" r; redirect_to "/home" r; no_header "X" r; has_cookie "sid" r; no_cookie "x" r;
-  Hunt_unit.check_eq "cookies" ~expected:[ ("sid", "a=b") ] ~got:(set_cookies r.headers);
+  Hunt_unit.check_eq "cookies" ~expected:[ ("sid", "a=b") ] ~got:(Jar.set_by r.headers);
   Hunt_unit.check "wrong ones" (List.for_all (fun a -> fails a r) [ is_html; has_header "X"; no_header "location"; redirect_to "/away"; no_cookie "sid" ])
-
-let%test "cookies taken back" =
-  removed_cookies
-    [ ("Set-Cookie", "a=1; Max-Age=0"); ("set-cookie", "b=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"); ("Set-Cookie", "c=1; Max-Age=60");
-      ("Set-Cookie", "d=1; expires=Fri, 01-Jan-2100 00:00:00 GMT"); ("Set-Cookie", "e=1") ]
-  = [ "a"; "b" ]
 
 let%test_unit "HTML" =
   let r = answer {|<ul class=beds><li data-id=7>Dune  <b>bed</b><li>Oat</ul><p>Nothing else</p>|} in
