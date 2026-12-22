@@ -7,6 +7,12 @@ val read : unit -> reading
 (** Milliseconds between two readings that this process ran or slept, not waited for a CPU. *)
 val own_ms : reading -> reading -> float
 
+(** Milliseconds on the wall between two readings. *)
+val ms : reading -> reading -> float
+
+(** The part of the time between them that it waited for a CPU. *)
+val waited_share : reading -> reading -> float
+
 type lock
 
 val with_lock : (lock -> 'a) -> 'a

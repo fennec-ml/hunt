@@ -1,6 +1,7 @@
 /* How long this process's threads have waited, RUNNABLE, for a CPU — in nanoseconds: time other
    processes took the CPUs, which a test's budget must not count. 0 where the system does not say.
    Returns an OCaml int: 63 bits of nanoseconds is ~146 years. */
+#define _GNU_SOURCE
 #include <caml/mlvalues.h>
 #include <caml/alloc.h>
 #include <caml/custom.h>
@@ -9,10 +10,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/resource.h>
+
+extern char **environ;
 
 /* The rest of the runtime's system needs, here rather than via [Unix]: the runtime is linked into
    browser bundles (a library that keeps inline tests may ship to one), and the Unix module's initialisation (exception
@@ -85,6 +91,86 @@ value hunt_lock(value fd, value kind, value len) {
   return Val_unit;
 }
 
+/* ── slots: one byte of a file each, held by an exclusive lock ── */
+
+value hunt_cpus(value unit) {
+  (void)unit;
+  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  return Val_long(n < 1 ? 1 : n);
+}
+
+static int slot(value fd, value i, int command, int type) {
+  struct flock fl;
+  memset(&fl, 0, sizeof fl);
+  fl.l_type = type;
+  fl.l_whence = SEEK_SET;
+  fl.l_start = Long_val(i);
+  fl.l_len = 1;
+  int r = fcntl(Int_val(fd), command, &fl);
+  return command == F_GETLK ? r == 0 && fl.l_type == F_UNLCK : r == 0;
+}
+
+value hunt_slot_take(value fd, value i) { return Val_bool(slot(fd, i, F_SETLK, F_WRLCK)); }
+value hunt_slot_free(value fd, value i) { return Val_bool(slot(fd, i, F_GETLK, F_WRLCK)); }
+value hunt_slot_give(value fd, value i) { slot(fd, i, F_SETLK, F_UNLCK); return Val_unit; }
+
+/* ── workers ── */
+
+/* A pipe with these numbers in it, four bytes each, and nobody to write more: reads of four bytes share them out, and the
+   last is followed by the end of the file. The caller keeps them few enough for the smallest pipe buffer (4096). */
+value hunt_queue(value work) {
+  int ends[2];
+  if (pipe(ends) != 0) return Val_int(-1);
+  for (mlsize_t i = 0; i < Wosize_val(work); i++) {
+    int32_t n = (int32_t)Long_val(Field(work, i));
+    if (write(ends[1], &n, sizeof n) != sizeof n) break;
+  }
+  close(ends[1]);
+  /* away from the low numbers a worker's end is moved to */
+  int fd = fcntl(ends[0], F_DUPFD_CLOEXEC, 10);
+  close(ends[0]);
+  return Val_int(fd);
+}
+
+value hunt_queue_take(value fd) {
+  int32_t n;
+  ssize_t r;
+  do r = read(Int_val(fd), &n, sizeof n); while (r < 0 && errno == EINTR);
+  return Val_int(r == sizeof n ? n : -1);
+}
+
+value hunt_queue_close(value fd) {
+  close(Int_val(fd));
+  return Val_unit;
+}
+
+/* the program again, the queue as its descriptor 3 -> pid, or -1 */
+value hunt_worker(value program, value argv, value fd) {
+  mlsize_t n = Wosize_val(argv);
+  char **a = calloc(n + 1, sizeof(char *));
+  if (a == NULL) return Val_int(-1);
+  for (mlsize_t i = 0; i < n; i++) a[i] = (char *)String_val(Field(argv, i));
+  posix_spawn_file_actions_t files;
+  posix_spawn_file_actions_init(&files);
+  posix_spawn_file_actions_adddup2(&files, Int_val(fd), 3);
+  pid_t pid = -1;
+  if (posix_spawn(&pid, String_val(program), &files, NULL, a, environ) != 0) pid = -1;
+  posix_spawn_file_actions_destroy(&files);
+  free(a);
+  return Val_long(pid);
+}
+
+/* its exit code, or 256 + the signal that ended it */
+value hunt_wait(value pid) {
+  pid_t p = Long_val(pid), r;
+  int status = 0;
+  caml_enter_blocking_section();
+  do r = waitpid(p, &status, 0); while (r < 0 && errno == EINTR);
+  caml_leave_blocking_section();
+  if (r < 0) return Val_int(255);
+  return Val_int(WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status));
+}
+
 #if defined(__APPLE__)
 #include <libproc.h>
 #include <mach/mach_time.h>
@@ -97,7 +183,10 @@ value hunt_runnable_ns(value unit) {
   if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t *)&ri) != 0) return Val_long(0);
   static mach_timebase_info_data_t tb;
   if (tb.denom == 0) mach_timebase_info(&tb);
-  return Val_long((intnat)(ri.ri_runnable_time * tb.numer / tb.denom));
+  /* to macOS a thread that runs is runnable too */
+  uint64_t ran = ri.ri_user_time + ri.ri_system_time;
+  uint64_t waited = ri.ri_runnable_time > ran ? ri.ri_runnable_time - ran : 0;
+  return Val_long((intnat)(waited * tb.numer / tb.denom));
 }
 #elif defined(__linux__)
 #include <dirent.h>

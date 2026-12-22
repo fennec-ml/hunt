@@ -53,6 +53,9 @@ let inline ~file ~at ~expected got =
     Hashtbl.replace corrections file ((at, text) :: List.remove_assoc at known);
     raise (Mismatch { expected = Option.map read expected; got = chomp got; how = !accept })
 
+let corrected () = List.of_seq (Hashtbl.to_seq corrections)
+let correct (file, edits) = Hashtbl.replace corrections file (edits @ Option.value (Hashtbl.find_opt corrections file) ~default:[])
+
 let updating () = Env.on "HUNT_UPDATE"
 
 (* dune compares <file>.corrected with <file> after an inline runner and offers the difference to

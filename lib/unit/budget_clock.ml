@@ -14,6 +14,10 @@ let own_ms a b =
   let wall = ms a.wall b.wall in
   Float.min wall (Float.max (wall -. ms a.waited b.waited) (ms a.cpu b.cpu))
 
+let ms a b = float_of_int (b.wall - a.wall) /. 1e6
+
+let waited_share a b = if b.wall <= a.wall then 0. else Float.min 1. (float_of_int (b.waited - a.waited) /. float_of_int (b.wall - a.wall))
+
 (* Every runner of a build shares one lock file. First samples hold it shared; a second sample holds it
    exclusively. Byte 0 is the door: a second sample closes it before it waits for the running tests to end, so
    a stream of new first samples cannot starve it.

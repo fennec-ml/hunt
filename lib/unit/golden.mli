@@ -26,6 +26,9 @@ exception Mismatch of { expected : string option; got : string; how : string }
 val accept : string ref
 
 val inline : file:string -> at:Source.span -> expected:string option -> string -> unit
+(* what a worker found, for the process that writes it *)
+val corrected : unit -> (string * (Source.span * string) list) list
+val correct : string * (Source.span * string) list -> unit
 val write_corrections : unit -> bool
 val explain : expected:string option -> got:string -> how:string -> string
 val same : expected:string -> got:string -> bool

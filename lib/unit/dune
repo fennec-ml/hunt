@@ -16,4 +16,4 @@
   (names hunt_unit_stubs))
  (js_of_ocaml
   (javascript_files hunt_unit_stubs.js))
- (private_modules sys_stubs budget_clock))
+ (private_modules sys_stubs budget_clock workers strays))

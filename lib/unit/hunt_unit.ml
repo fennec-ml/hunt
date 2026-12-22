@@ -115,62 +115,150 @@ let attempt body = match body () with () -> Ok () | exception e -> Error e
 
 let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s")
 
-let run_entries ~libraries (o : Cli.t) entries =
+type outcome = Passed | Failed of string | Changed of string
+
+(* The tests of the files [next] hands out, each measured, and what came of them to [record]: at once, or for one over its
+   budget after the others, when it has had a second run on its own. *)
+let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
   Budget_clock.with_lock @@ fun lock ->
-  let home = Sys.getcwd () in
-  Fun.protect ~finally:(fun () -> if libraries then Sys.chdir home) @@ fun () ->
-  let passed = ref 0 and failed = ref 0 and changed = ref 0 and stop = ref false and timings = ref [] in
-  let record e outcome ms =
-    let c = e.case in
-    timings := (ms, c.name) :: !timings;
-    let budget = budget_of e in
-    let report outcome = Report.add { tier = "unit"; name = c.name; file = c.file; line = c.line; ms; outcome } in
-    let bad detail =
-      stop := o.bail;
-      report (Failed detail);
-      Term.out (Term.verdict_line ~ok:false ~at:(at c) c.name ms ^ Term.indent detail)
-    in
-    match outcome with
-    | Error (Golden.Mismatch _ as m) -> incr changed; bad (describe m)
-    | Error m -> incr failed; bad (describe m)
-    | Ok () when ms > budget ->
-      incr failed;
-      bad (Printf.sprintf "over its time budget: %.1f ms > %.0f ms, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms budget)
-    | Ok () ->
-      incr passed;
-      report Passed;
-      if o.verbose then Term.out (Term.verdict_line ~ok:true ~at:(at c) c.name ms)
+  let judge e result ms =
+    match result with
+    | Error (Golden.Mismatch _ as m) -> Changed (describe m)
+    | Error m -> Failed (describe m)
+    | Ok () when ms > budget_of e ->
+      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms (budget_of e))
+    | Ok () -> Passed
   in
   let again = Queue.create () in
   (* one test's closing reading is the next one's opening reading *)
   let mark = ref (Budget_clock.read ()) in
-  List.iter
-    (fun e ->
-      if not !stop then begin
-        if libraries then Build.enter_library e.case.file;
-        if Budget_clock.first lock then mark := Budget_clock.read ();
-        let start = !mark in
-        let outcome = attempt e.body in
-        let stop_ = Budget_clock.read () in
-        let ms = Budget_clock.own_ms start stop_ in
-        Budget_clock.after_first lock stop_;
-        (match outcome with
-         | Ok () when ms > budget_of e -> Queue.add (e, ms) again
-         | _ -> record e outcome ms);
-        mark := if outcome = Ok () && not o.verbose then stop_ else Budget_clock.read ()
-      end)
-    entries;
-  Queue.iter
-    (fun (e, before) ->
-      if libraries then Build.enter_library e.case.file;
-      if not !stop then
-        Budget_clock.alone lock (fun () ->
-            let start = Budget_clock.read () in
-            let outcome = attempt e.body in
-            let ms = Budget_clock.own_ms start (Budget_clock.read ()) in
-            (outcome, Float.min before ms))
-        |> fun (outcome, ms) -> record e outcome ms)
-    again;
+  let first (at, e) =
+    if libraries then Build.enter_library e.case.file;
+    if Budget_clock.first lock then mark := Budget_clock.read ();
+    let start = !mark in
+    let result = attempt e.body in
+    let over = Budget_clock.read () in
+    let ms = Budget_clock.own_ms start over in
+    Budget_clock.after_first lock over;
+    mark := over;
+    match result with
+    | Ok () when ms > budget_of e -> Queue.add (at, e, ms) again
+    | _ -> if record at (judge e result ms) ms then mark := Budget_clock.read ()
+  in
+  let second (at, e, before) =
+    if libraries then Build.enter_library e.case.file;
+    let result, ms =
+      Budget_clock.alone lock (fun () ->
+          let start = Budget_clock.read () in
+          let result = attempt e.body in
+          (result, Budget_clock.own_ms start (Budget_clock.read ())))
+    in
+    let ms = Float.min before ms in
+    ignore (record at (judge e result ms) ms)
+  in
+  let unless_stopped f x = if not (stop ()) then f x in
+  let rec go () = match next () with Some i -> List.iter (unless_stopped first) files.(i); go () | None -> () in
+  go ();
+  Queue.iter (unless_stopped second) again
+
+(* Tests of one file stay together and in order, for they may count on each other. A queue holds only so many pieces of
+   work: with more files than that, a piece is several. *)
+let by_file entries =
+  let add same pieces x = match pieces with (y :: _ as piece) :: rest when same x y -> (x :: piece) :: rest | _ -> [ x ] :: pieces in
+  let gather same l = List.rev_map List.rev (List.fold_left (add same) [] l) in
+  let files = gather (fun (_, e) (_, e') -> e.case.file = e'.case.file) (Array.to_list (Array.mapi (fun i e -> (i, e)) entries)) in
+  let several = 1 + (List.length files / Workers.max_work) in
+  List.mapi (fun i file -> (i / several, file)) files
+  |> gather (fun (i, _) (i', _) -> i = i')
+  |> List.map (List.concat_map snd)
+  |> Array.of_list
+
+(* what a worker says *)
+type said = Result of int * outcome * float | Corrected of (string * (Source.span * string) list)
+
+let patience_ms = 100. (* what a run may take before it is worth another process *)
+let crowded = 0.3 (* the part of the time spent waiting for a CPU from which on more processes would only wait more *)
+
+(* Most runs are over before a second process has started. One that is not hands what is left to a queue and hires as time
+   goes by: twice as many whenever it has taken twice as long, as far as there are free slots and the machine keeps up. *)
+let share_out ~alone ~home files =
+  let started = Budget_clock.read () and watch = Slots.watch () in
+  let at = ref 0 and team = ref None and hired = ref 0 and hire_at = ref patience_ms in
+  let hire t =
+    hire_at := !hire_at *. 2.;
+    if Slots.waiting watch < crowded then begin
+      let here = Sys.getcwd () in
+      Sys.chdir home;
+      for _ = 1 to min (max 2 !hired) (Slots.free ()) do Workers.hire t; incr hired done;
+      Sys.chdir here
+    end
+  in
+  let next () =
+    let left = Array.length files - !at in
+    let late = Budget_clock.ms started (Budget_clock.read ()) > !hire_at in
+    if !team = None && late && left > 1 && (not alone) && Workers.can_have_some () then begin
+      ignore (Slots.take () : Slots.t option); (* its own, now that it is one of several *)
+      team := Some (Workers.start (List.init left (fun i -> !at + i)))
+    end;
+    match !team with
+    | Some t -> if late then hire t; Workers.next t
+    | None -> if left = 0 then None else (incr at; Some (!at - 1))
+  in
+  (next, team)
+
+let run_worker ~libraries entries =
+  Workers.work (fun ~next ~report ->
+      match Slots.take () with
+      | None -> ()
+      | Some _ ->
+        let watch = Slots.watch () and busy = ref false in
+        let next () = if !busy then None else (busy := Slots.waiting watch > 2. *. crowded; next ()) in
+        run_files ~libraries ~next ~record:(fun at outcome ms -> report (Result (at, outcome, ms)); true) (by_file entries);
+        List.iter (fun c -> report (Corrected c)) (Golden.corrected ()))
+
+let run_entries ~libraries (o : Cli.t) entries =
+  let passed = ref 0 and failed = ref 0 and changed = ref 0 and timings = ref [] in
+  let print e outcome ms =
+    let c = e.case in
+    timings := (ms, c.name) :: !timings;
+    let report outcome = Report.add { tier = "unit"; name = c.name; file = c.file; line = c.line; ms; outcome } in
+    let bad count detail =
+      incr count;
+      report (Failed detail);
+      Term.out (Term.verdict_line ~ok:false ~at:(at c) c.name ms ^ Term.indent detail)
+    in
+    match outcome with
+    | Failed detail -> bad failed detail
+    | Changed detail -> bad changed detail
+    | Passed ->
+      incr passed;
+      report Passed;
+      if o.verbose then Term.out (Term.verdict_line ~ok:true ~at:(at c) c.name ms)
+  in
+  let home = Sys.getcwd () in
+  let next, team = share_out ~alone:o.bail ~home (by_file entries) in
+  let results = Array.make (Array.length entries) None in
+  let shown = Array.make (Array.length entries) false in
+  let show at = match results.(at) with Some (outcome, ms) when not shown.(at) -> shown.(at) <- true; print entries.(at) outcome ms | _ -> () in
+  let failure = ref false in
+  let record at outcome ms =
+    results.(at) <- Some (outcome, ms);
+    if outcome <> Passed then failure := true;
+    (* alone it is said at once; in company, in order at the end *)
+    !team = None && (show at; outcome <> Passed || o.verbose)
+  in
+  Fun.protect ~finally:(fun () -> if libraries then Sys.chdir home) (fun () ->
+      run_files ~libraries ~stop:(fun () -> o.bail && !failure) ~next ~record (by_file entries));
+  Option.iter
+    (fun t ->
+      let said, ended = Workers.finish t in
+      List.iter (function Result (at, outcome, ms) -> results.(at) <- Some (outcome, ms) | Corrected c -> Golden.correct c) said;
+      if ended <> [] then
+        Array.iteri
+          (fun at r -> if r = None then results.(at) <- Some (Failed ("the process that ran this file's tests ended with " ^ String.concat ", " ended), 0.))
+          results;
+      Array.iteri (fun at _ -> show at) entries)
+    !team;
   (!passed, !failed, !changed, !timings)
 
 let summary ~passed ~failed ~changed ~skipped timings =
@@ -211,8 +299,9 @@ let run_units ~library ~libraries ~promote (o : Cli.t) own =
     Some 0
   end
   else if chosen = [] then None
+  else if run_worker ~libraries (Array.of_list chosen) then exit 0
   else begin
-    let passed, failed, changed, timings = run_entries ~libraries o chosen in
+    let passed, failed, changed, timings = run_entries ~libraries o (Array.of_list chosen) in
     let written = changed = 0 || Golden.write_corrections () in
     Term.out ((if failed + changed > 0 then "\n" else "") ^ summary ~passed ~failed ~changed ~skipped:(List.length own - List.length chosen) timings);
     if libraries && List.compare_lengths chosen own = 0 then
