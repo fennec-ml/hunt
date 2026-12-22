@@ -1,5 +1,5 @@
 (** The steps of a browser test. Every one takes the page and returns it, waits for what it needs, and notes itself in the
-    page's trace, so a failure can say what was done and which step it was. This file is its own interface; {!Driver} has the
+    page's trace, so a failure can say what was done and which step it was. {!Driver} has the
     steps, {!Browser} shows them. *)
 
 module type PAGE = sig

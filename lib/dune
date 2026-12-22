@@ -23,6 +23,7 @@
   tls-eio
   unix
   yojson)
+ (modules_without_implementation steps)
  (foreign_stubs
   (language c)
   (names hunt_stubs))
