@@ -88,20 +88,20 @@
      sh -c echo no such file; exit 2: exit code 2
      output of sh -c echo no such file; exit 2:
      no such file
+  skip  elsewhere (needs Linux)
+  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:37)
+     the condition at test/output/failures.ml:38: not within 0.05 s
 
 no app
   FAIL  no app (_ms) (test/output/failures.ml:34)
      no app to send / to. Name one with Hunt.app (Hunt.App.command ...), or set HUNT_URL
-  skip  elsewhere (needs Linux)
-  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:37)
-     the condition at test/output/failures.ml:38: not within 0.05 s
 
   4 of 4 failed in _ms · 1 skipped: needs Linux
   FAIL  a program that fails
      failures.exe --grep 'a program that fails'
   FAIL  a command that fails
      failures.exe --grep 'a command that fails'
-  FAIL  no app
-     failures.exe --grep 'no app'
   FAIL  a wait that ends in vain says which
      failures.exe --grep 'a wait that ends in vain says which'
+  FAIL  no app
+     failures.exe --grep 'no app'

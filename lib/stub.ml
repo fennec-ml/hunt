@@ -12,6 +12,12 @@ let stream ?(status = 200) ?(headers = []) ?(every = 0.) pieces = Pieces { statu
 let hang_up = Hang_up
 let after seconds r = After (seconds, r)
 
+let rec parts = function
+  | Reply { status; headers; body } -> (0., Some (status, headers, body))
+  | Pieces { status; headers; pieces; _ } -> (0., Some (status, headers, String.concat "" pieces))
+  | Hang_up -> (0., None)
+  | After (s, r) -> let more, r = parts r in (s +. more, r)
+
 type 'a t = { port : int; scheme : string; socket : Unix.file_descr; lock : Mutex.t; mutable got : 'a list; mutable closed : bool }
 
 let locked t f = Mutex.protect t.lock f
@@ -92,6 +98,14 @@ let decode_pairs s =
          | None -> (decode kv, ""))
       (String.split_on_char '&' s)
 
+let request ~meth ~target ~headers ~body =
+  let path, query =
+    match String.index_opt target '?' with
+    | Some i -> (String.sub target 0 i, decode_pairs (String.sub target (i + 1) (String.length target - i - 1)))
+    | None -> (target, [])
+  in
+  { meth; path = (if path = "" then "/" else path); query; headers; body }
+
 let rec read_headers ic = match line ic with "" -> [] | l -> ( match split_header l with Some h -> h :: read_headers ic | None -> read_headers ic)
 
 let rec read_chunks ic b =
@@ -110,29 +124,25 @@ let read_request ic =
       if Http_client.mentions "transfer-encoding" "chunked" headers then (let b = Buffer.create 1024 in read_chunks ic b; Buffer.contents b)
       else match Option.bind (Http_client.find "content-length" headers) int_of_string_opt with Some n -> really_input_string ic n | None -> ""
     in
-    let path, query =
-      match String.index_opt target '?' with
-      | Some i -> (String.sub target 0 i, decode_pairs (String.sub target (i + 1) (String.length target - i - 1)))
-      | None -> (target, [])
-    in
-    { meth; path; query; headers; body }
+    request ~meth ~target ~headers ~body
   | _ -> raise Exit
 
-let rec answer oc = function
-  | After (s, r) -> Thread.delay s; answer oc r
+(* the answer to a HEAD has no body, and a client on a kept connection would take one for the next answer *)
+let rec answer ~head oc = function
+  | After (s, r) -> Thread.delay s; answer ~head oc r
   | Hang_up -> raise Exit
   | Pieces { status; headers; every; pieces } ->
     Printf.fprintf oc "HTTP/1.1 %d Stub\r\nTransfer-Encoding: chunked\r\n" status;
     List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;
     output_string oc "\r\n";
-    List.iteri (fun i p -> if i > 0 && every > 0. then Thread.delay every; if p <> "" then Printf.fprintf oc "%x\r\n%s\r\n%!" (String.length p) p) pieces;
-    output_string oc "0\r\n\r\n";
+    if not head then List.iteri (fun i p -> if i > 0 && every > 0. then Thread.delay every; if p <> "" then Printf.fprintf oc "%x\r\n%s\r\n%!" (String.length p) p) pieces;
+    if not head then output_string oc "0\r\n\r\n";
     flush oc
   | Reply { status; headers; body } ->
     Printf.fprintf oc "HTTP/1.1 %d Stub\r\nContent-Length: %d\r\n" status (String.length body);
     List.iter (fun (k, v) -> Printf.fprintf oc "%s: %s\r\n" k v) headers;
     output_string oc "\r\n";
-    output_string oc body;
+    if not head then output_string oc body;
     flush oc
 
 let http ?port ?(handler = fun _ -> reply "ok") () : request t =
@@ -140,7 +150,7 @@ let http ?port ?(handler = fun _ -> reply "ok") () : request t =
       let rec serve () =
         let r = read_request ic in
         record t r;
-        answer oc (try handler r with e -> reply ~status:500 ("the stub's handler raised: " ^ Hunt_unit.describe e));
+        answer ~head:(r.meth = "HEAD") oc (try handler r with e -> reply ~status:500 ("the stub's handler raised: " ^ Hunt_unit.describe e));
         if not (Http_client.mentions "connection" "close" r.headers) then serve ()
       in
       serve ())
@@ -153,7 +163,7 @@ let websocket ?port ?(greeting = []) ?(handler = fun _ -> []) () : string t =
       let say = List.iter (fun s -> send (Text s)) in
       let request = read_request ic in
       match Http_client.find "sec-websocket-key" request.headers with
-      | None -> answer oc (reply ~status:426 ~headers:[ ("Upgrade", "websocket") ] "a WebSocket stub")
+      | None -> answer ~head:false oc (reply ~status:426 ~headers:[ ("Upgrade", "websocket") ] "a WebSocket stub")
       | Some key ->
         Printf.fprintf oc "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n%!" (Ws_wire.accept key);
         say greeting;

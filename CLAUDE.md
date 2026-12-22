@@ -17,6 +17,8 @@ Compare a benchmark only with another run on the same machine, a moment before o
   report.
 - A scenario kind registers with `Scenario.add` and reports through `Reporter`. It does not print and does not exit.
 - What runs in the page is `lib/page.js`; `cdp_backend.ml` only calls it. `test/driver` tests the steps over a fake page.
+- `lib/selector.ml` and the finder in `page.js` read one language. What one learns, the other learns, with a test in
+  `test/live` for each.
 - Whatever a runner does beside its first thing takes a slot (`lib/unit/slots.ml`): dune runs many runners at once.
 - Every wait has a condition and a limit. No sleeps, no fixed ports, no shell command lines.
 - A failure must be enough to fix the mistake without running it again. `test/output` is a golden of every failure's text.

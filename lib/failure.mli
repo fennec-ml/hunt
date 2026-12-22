@@ -14,6 +14,7 @@ type step = {
   label : string;       (** e.g. [{|click ".cart .pay"|}] *)
   status : step_status;
   ms : float;           (** wall-clock spent in this step *)
+  notes : string list;  (** what happened meanwhile that the test did not do itself: a dialog, say *)
 }
 
 (** Why a test did not pass. *)

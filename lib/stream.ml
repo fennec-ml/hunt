@@ -65,5 +65,5 @@ let quiet ?(during = 0.1) t =
   | exception Failure _ when not t.over -> ()
 
 let%test "events" =
-  take_event ": hello\n\nevent: tick\r\nid: 7\r\ndata: one\r\ndata:two\r\n\r\ndata: x" = Some ({ event = "tick"; data = "one\ntwo"; id = Some "7" }, 55)
+  take_event ": hello\n\nevent: tick\r\nid: 7\r\ndata: one\r\ndata:two\r\n\r\ndata: x" = Some ({ event = "tick"; data = "one\ntwo"; id = Some "7" }, 52)
   && take_event "data: x\n" = None

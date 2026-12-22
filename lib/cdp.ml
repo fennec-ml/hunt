@@ -23,6 +23,7 @@ type t = {
 }
 
 and connection = {
+  sw : Eio.Switch.t;
   writer : Ws_wire.writer;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
   mutable id : int;
@@ -58,7 +59,7 @@ let deliver connection message =
 
 let connect ~sw ~net ~clock ~port ~path =
   let _, writer, reader = Ws_wire.open_ ~sw ~net (Url.parse (Printf.sprintf "ws://127.0.0.1:%d%s" port path)) in
-  let connection = { writer; clock; id = 0; pending = Hashtbl.create 32; sessions = Hashtbl.create 32 } in
+  let connection = { sw; writer; clock; id = 0; pending = Hashtbl.create 32; sessions = Hashtbl.create 32 } in
   let browser = open_session connection "" in
   let rec listen () =
     match Ws_wire.read ~take:(fun n -> Eio.Buf_read.take n reader) ~masked:false ~control:ignore with
@@ -90,6 +91,9 @@ let call ?(timeout = 15.) t name args =
   | Ok (Error e) -> fail "%s: %s" name e
   | Error `Timeout -> fail "%s: no answer from the browser within %.0f s" name timeout
   | exception Eio.Io _ -> fail "%s: the browser closed the connection" name
+
+(* for a handler of events, which must not wait: it would wait for itself *)
+let meanwhile t f = Eio.Fiber.fork_daemon ~sw:t.connection.sw (fun () -> (try f () with Protocol_error _ -> ()); `Stop_daemon)
 
 let attach browser target =
   let r = call browser "Target.attachToTarget" [ ("targetId", `String target); ("flatten", `Bool true) ] in

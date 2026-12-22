@@ -32,9 +32,106 @@ let%browser "a clock that stands still" = fun page ->
 let%browser "a picture of something that moves" = fun page ->
   page |> resize 400 300 |> goto "/moving" |> expect_screenshot "moving" |> expect_screenshot "square" ~selector:"div" |> ignore
 
-let%browser "a step that cannot be done says why" = fun page ->
-  let fails step = match step (page |> goto "/shop") with _ -> Hunt.Unit.fail "it passed" | exception Failure _ -> () in
-  ignore fails;
+let said text = expect_text_is "#said" text
+
+(* the reason a step gives, on a page that goes on afterwards *)
+let refuses step page =
+  match step (wait_up_to 0.2 page) with (_ : page) -> Hunt.Unit.fail "the step passed" | exception _ -> ()
+
+let%browser "questions of the page" = fun page ->
+  page |> goto "/workshop" |> click "#ask" |> said "false" |> expect_dialog "Delete" |> accept_dialogs ~typing:"Rumi" |> click "#ask" |> said "true"
+  |> click "#name" |> said "Rumi" |> dismiss_dialogs |> click "#name" |> said "null" |> click "#tell" |> said "told" |> ignore
+
+let%browser "every way to click" = fun page ->
+  page |> goto "/workshop" |> double_click "#twice" |> said "twice true" |> right_click "#twice" |> said "right" |> click ~holding:"Shift" "#twice" |> said "shift"
+  |> expect_hidden ".menu i" |> hover ".menu" |> expect_visible ".menu i" |> check "label=Fancy" |> said "box true" |> check "label=Fancy" |> expect_checked "label=Fancy"
+  |> uncheck "label=Fancy" |> said "box false" |> drag ".grip" ".slot" |> said "dropped" |> expect_text ".slot" "over" |> ignore
+
+let%browser "a click that would miss is aimed again" = fun page -> page |> goto "/fleeing" |> click "#b" |> said "caught, 0 wrong" |> ignore
+
+let%browser "one of several" = fun page ->
+  page |> goto "/workshop" |> click {|li:has-text("Plums") button|} |> said "Plums" |> click "li nth=0 >> text=Remove" |> said "Pears"
+  |> within "li nth=1" (click "text=Remove") |> said "Plums" |> expect_texts "li" [ "Pears Remove"; "Plums Remove" ] |> expect_count "li" 3 |> ignore;
+  Hunt.Unit.check "seen" (is_visible "li" page && not (is_visible "li nth=2" page));
+  Hunt.Unit.check_eq "texts" ~expected:[ "Remove"; "Remove"; "Remove" ] ~got:(read_texts "li button" page)
+
+let%browser "shadow roots and frames" = fun page ->
+  page |> goto "/workshop" |> click "text=Deep" |> said "deep" |> fill "label=Secret" "x" |> expect_value ".host input" "x"
+  |> expect_text "iframe >> p" "inside" |> click "iframe >> text=Results for inside" |> ignore
+
+let%browser "typing" = fun page ->
+  page |> goto "/workshop" |> type_text "[name=keys]" "bü" |> expect_value "[name=keys]" "abü" |> expect_js "document.title === 'Denbü'" |> expect_focused "[name=keys]"
+  |> press "[name=keys]" "Mod+k" |> said "search" |> press "[name=keys]" "Mod+a" |> press "[name=keys]" "Shift+z" |> expect_value "[name=keys]" "Z"
+  |> press "[name=keys]" "Tab" |> expect_focused "[name=day]" |> fill "[name=day]" "2026-01-31" |> blur "[name=day]" |> refuses (expect_focused "[name=day]")
+
+let%browser "what a field does not take" = fun page ->
+  page |> goto "/workshop" |> refuses (fill "[name=day]" "31.1.2026"); page |> refuses (fill "[name=fixed]" "2"); page |> refuses (fill "[name=box]" "2");
+  page |> refuses (click "li:nope("); page |> refuses (fill "h1" "2")
+
+let%browser "the state of things" = fun page ->
+  page |> goto "/workshop" |> expect_disabled "[name=off]" |> expect_enabled "[name=keys]" |> expect_no_text "h1" "Shop" |> expect_style ".far" "color" "rgb(1, 2, 3)"
+  |> expect_url_is "/workshop" |> refuses (expect_in_view ".far"); page |> scroll_to ".far" |> expect_in_view ".far" |> ignore
+
+let%browser "there and back" = fun page ->
+  page |> goto "/workshop" |> click "text=Away" |> expect_url "gone" |> back |> expect_url_is "/workshop" |> forward |> expect_url "gone" |> reload |> expect_text "p" "gone"
+  |> eval "history.pushState({}, '', '/pushed')" |> back |> expect_url "gone" |> back |> refuses back
+
+let%browser "a new tab, and a file" = fun page ->
+  let page = goto "/workshop" page in
+  let tab = page |> opened_by (click "text=In a new tab") in
+  tab |> expect_text "p" "Results for new" |> expect_no_errors |> ignore;
+  let file = page |> downloaded_by (click "text=Export") in
+  Hunt.Unit.check_eq "file" ~expected:("fruit.csv", "pears,2\n") ~got:(file.filename, file.data);
+  page |> click "#twice" |> ignore
+
+let%browser "a popup that talks to its opener [window]" = fun page ->
+  let page = goto "/workshop" page in
+  page |> opened_by (click "text=Popup") |> click "text=Tell" |> ignore;
+  page |> said "from the popup" |> ignore;
+  page |> opened_by (click "text=In a new tab") |> expect_text "p" "Results for new" |> ignore
+
+let%browser "time that passes" = fun page ->
+  page |> at_time "2026-01-02T09:00:00Z" |> goto "/idle" |> advance 599. |> said "here" |> expect_js "document.title === '9'" |> advance 1. |> said "signed out"
+  |> expect_text "time" "2026-01-02T09:10:00.000Z" |> expect_js "typeof Date() === 'string' && new Date(0) instanceof Date && new Date().constructor === Date"
+  |> eval "window.ticks = 0; window.i = setInterval(() => { if (++ticks === 4) clearInterval(i) }, 5)" |> expect_js "ticks === 4" |> ignore
+
+let%browser "other places" = fun page ->
+  page |> surroundings ~dark:true ~reduced_motion:true ~mobile:true ~locale:"de-DE" ~timezone:"Asia/Tokyo" ~location:(48.5, 9.) |> resize 375 700 |> goto "/place"
+  |> said "1 1 1 de-DE Asia/Tokyo 1.234,5" |> expect_js "document.title === '48.5'" |> surroundings ~dark:false
+  |> expect_js "matchMedia('(prefers-color-scheme: light)').matches && matchMedia('(prefers-reduced-motion: reduce)').matches"
+  |> surroundings ~offline:true |> refuses (goto "/")
+
+let%browser "and none of that is left" = fun page -> page |> goto "/place" |> expect_text "#said" "0 0 0 en-US" |> ignore
+
+let%browser "answers that the test gives" = fun page ->
+  let seen = ref [] in
+  page
+  |> intercept "/prices" (fun r -> seen := (r.meth, r.query, "") :: !seen; Hunt.Stub.reply ~status:500 "none")
+  |> intercept "https://pay.example/*" (fun r -> seen := (r.meth, [], r.body) :: !seen; Hunt.Stub.reply "paid")
+  |> goto "/pays" |> said "500 none" |> expect_js "document.title === 'paid'"
+  |> intercept "https://pay.example/*" (fun _ -> Hunt.Stub.hang_up) |> reload |> expect_js "document.title === 'unreachable'" |> ignore;
+  Hunt.Unit.check "asked" (List.mem ("GET", [ ("day", "1") ], "") !seen && List.mem ("PUT", [], "x") !seen)
+
+let%browser "what does not load is an error" = fun page -> page |> goto "/holes" |> refuses expect_no_errors
+
+let logins = Atomic.make 0
+
+let ada =
+  remembered "ada" (fun page ->
+      Atomic.incr logins;
+      page |> goto "/login" |> fill "[name=name]" "ada" |> fill "[name=password]" "right" |> click "text=Log in" |> expect_text ".hello" "ada"
+      |> eval "localStorage.theme = 'dark'")
+
+let her_page page =
+  page |> ada |> expect_url_is "/home" |> expect_js "localStorage.theme === 'dark'" |> goto "/home" |> expect_text ".hello" "ada" |> ignore;
+  Hunt.Unit.check_eq "cookie" ~expected:(Some "ada") ~got:(read_cookie "session" page);
+  Hunt.Unit.check_eq "logins" ~expected:1 ~got:(Atomic.get logins)
+
+let%browser "a login that is remembered" = her_page
+let%browser "by the next one" = her_page
+let%browser "a cookie of the test's own" = fun page -> page |> set_cookie "session" "eve" |> goto "/home" |> expect_text ".hello" "eve" |> ignore
+
+let%browser "reading" = fun page ->
   page |> goto "/shop" |> expect_attr ".off" "disabled" "" |> ignore;
   Hunt.Unit.check_eq "count" ~expected:2 ~got:(read_count "section" page);
   Hunt.Unit.check_eq "url" ~expected:"/shop" ~got:(read_url page)

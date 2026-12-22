@@ -46,6 +46,60 @@ let shop = {|
   $("time").textContent = new Date().toISOString();
 </script>|}
 
+(* what a page can do besides showing something *)
+let workshop = {|
+<h1>Workshop</h1>
+<button id="ask" onclick="$('#said').textContent = String(confirm('Delete it?'))">Delete</button>
+<button id="name" onclick="$('#said').textContent = String(prompt('Your name?'))">Name</button>
+<button id="tell" onclick="alert('Saved'); $('#said').textContent = 'told'">Save</button>
+<button id="twice">Twice</button> <span class="menu">Menu<i hidden>Open</i></span>
+<output id="said"></output>
+<ul><li>Pears <button>Remove</button></li><li>Plums <button>Remove</button></li><li hidden>Figs <button>Remove</button></li></ul>
+<a href="/found?q=new" target="_blank">In a new tab</a> <a href="#" onclick="window.open('/popup'); return false">Popup</a> <a href="/export">Export</a> <a href="/found?q=gone">Away</a>
+<iframe src="/found?q=inside" style="border:3px solid"></iframe>
+<div class="host"></div>
+<input name="keys" value="a"><input type="date" name="day"><input readonly name="fixed" value="1"><input name="off" disabled>
+<label><input type="checkbox" name="box" style="opacity:0;position:absolute;width:0;height:0"> Fancy</label>
+<div class="far" style="margin-top:3000px;color:rgb(1, 2, 3)">Far down</div>
+<div class="grip" style="width:30px;height:30px;background:teal">=</div><div class="slot" style="width:200px;height:60px">slot</div>
+<script>
+  const $ = (s) => document.querySelector(s), say = (s) => { $("#said").textContent = s; };
+  $("#twice").ondblclick = (e) => say("twice " + e.isTrusted);
+  $("#twice").oncontextmenu = (e) => { e.preventDefault(); say("right"); };
+  $("#twice").onclick = (e) => { if (e.shiftKey) say("shift"); };
+  $(".menu").onmouseenter = () => { $(".menu i").hidden = false; };
+  document.querySelectorAll("li button").forEach((b) => b.onclick = () => say(b.parentNode.firstChild.data.trim()));
+  $(".host").attachShadow({ mode: "open" }).innerHTML = "<label>Secret <input></label><button>Deep</button>";
+  $(".host").shadowRoot.querySelector("button").onclick = () => say("deep");
+  $("[name=keys]").onkeydown = (e) => { document.title += e.key; if (e.key === "k" && (e.metaKey || e.ctrlKey)) say("search"); };
+  let held = false;
+  $(".grip").onmousedown = () => { held = true; };
+  $(".slot").onmousemove = (e) => { if (held && e.buttons === 1) $(".slot").textContent = "over"; };
+  $(".slot").onmouseup = () => { if (held) say("dropped"); };
+  $("[name=box]").onchange = (e) => say("box " + e.target.checked);
+</script>|}
+
+(* a button that runs away as the mouse comes near, once *)
+let fleeing = {|<style>button{position:absolute;left:20px;top:20px}</style><button id="b">Catch me</button><p id="said"></p>
+<script>const b = document.getElementById("b"); let fled = false, wrong = 0;
+document.onmousedown = (e) => { if (e.target !== b) wrong++; };
+b.onmouseenter = () => { if (!fled) { fled = true; b.style.left = "400px"; } };
+b.onclick = () => { document.getElementById("said").textContent = "caught, " + wrong + " wrong"; };</script>|}
+
+let idle = {|<p id="said">here</p><time></time><script>
+  const out = document.getElementById("said"), show = () => { document.querySelector("time").textContent = new Date().toISOString(); };
+  setTimeout(() => { out.textContent = "signed out"; show(); }, 600000); let n = 0; setInterval(() => { document.title = String(++n); }, 60000); show();</script>|}
+
+let place = {|<p id="said"></p><script>
+  const m = (q) => matchMedia(q).matches ? 1 : 0;
+  document.getElementById("said").textContent = [m("(prefers-color-scheme: dark)"), m("(prefers-reduced-motion: reduce)"), m("(pointer: coarse)"), navigator.language,
+    Intl.DateTimeFormat().resolvedOptions().timeZone, (1234.5).toLocaleString()].join(" ");
+  navigator.geolocation.getCurrentPosition((p) => { document.title = String(p.coords.latitude); });</script>|}
+
+let prices = {|<p id="said">wait</p><script>
+  fetch("/prices?day=1").then(async (r) => { document.getElementById("said").textContent = r.status + " " + await r.text(); });
+  fetch("https://pay.example/v1", { method: "PUT", body: "x", credentials: "include" }).then(async (r) => { document.title = await r.text(); }, () => { document.title = "unreachable"; });</script>|}
+
 let tries = Atomic.make 0
 
 let answer (r : Stub.request) =
@@ -66,6 +120,14 @@ let answer (r : Stub.request) =
   | "POST", ("/notes" | "/logout" | "/tag" | "/untag") -> Stub.reply r.path
   | "GET", "/shop" -> html shop
   | "GET", "/found" -> html ("<p>Results for " ^ Option.value (List.assoc_opt "q" r.query) ~default:"" ^ "</p>")
+  | "GET", "/workshop" -> html workshop
+  | "GET", "/fleeing" -> html fleeing
+  | "GET", "/idle" -> html idle
+  | "GET", "/place" -> html place
+  | "GET", "/pays" -> html prices
+  | "GET", "/export" -> Stub.reply ~headers:[ ("Content-Type", "text/csv"); ("Content-Disposition", "attachment; filename=\"fruit.csv\"") ] "pears,2\n"
+  | "GET", "/popup" -> html "<button onclick=\"opener.document.querySelector('#said').textContent = 'from the popup'; close()\">Tell</button>"
+  | "GET", "/holes" -> html "<script src='/no.js'></script>"
   | "GET", "/broken" -> html "<p>Hm</p><script>console.error('no price for pears')</script>"
   | "GET", "/moving" -> html "<style>@keyframes a{to{transform:translate(200px)}} div{width:40px;height:40px;background:teal;animation:a 1s infinite}</style><div></div>"
   | "GET", "/worker.js" -> Stub.reply ~headers:[ ("Content-Type", "text/javascript") ] "// a service worker"

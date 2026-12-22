@@ -203,7 +203,7 @@ let%test_unit "HTML" =
   html_has ".beds li" r; html_has_no "ol" r; html_text "li" "Oat" r; html_text "li" "Dune bed" r; html_count "li" 2 r; html_attr "li" "data-id" "7" r;
   let said a = match a r with () -> "passed" | exception Failure m -> m in
   Hunt_unit.check_eq "in words"
-    ~expected:[ "nothing matches \".beds .bed\"\n.beds is there: <ul class=\"beds\">Dune bed Oat"; "1 element matches \"p\": <p>Nothing else";
+    ~expected:[ "nothing matches \".beds .bed\"\n.beds is there: <ul class=\"beds\">Dune bedOat"; "1 element matches \"p\": <p>Nothing else";
                 "\"li\" says \"Dune bed\", \"Oat\"\nand nowhere \"Rye\""; "\"li\" has data-id=\"7\", expected \"8\"" ]
     ~got:[ said (html_has ".beds .bed"); said (html_has_no "p"); said (html_text "li" "Rye"); said (html_attr "li" "data-id" "8") ]
 

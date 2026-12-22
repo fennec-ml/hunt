@@ -72,7 +72,7 @@ let run_units ~library ~libraries ~promote (o : Cli.t) own =
     Some (if failed > 0 || (changed > 0 && not (written && (promote || Golden.updating ()))) then 1 else 0)
   end
 
-let run ?library ?(libraries = false) ?(promote = false) ?options:o () =
+let run_all ?library ?(libraries = false) ?(promote = false) ?options:o () =
   Sys_stubs.setenv "HUNT_RUNNING" "1";
   let o = match o with Some o -> o | None -> Cli.get () in
   let others = if library = None then List.filter (( <> ) "") (!beyond.libraries ()) else [] in
@@ -91,5 +91,9 @@ let run ?library ?(libraries = false) ?(promote = false) ?options:o () =
     else if library <> None then 0
     else (Term.out "  no tests in this program: the library they are in was not linked whole (it wants (library_flags (-linkall))), or the build stripped them (a release build does; (pps hunt.ppx -hunt-keep) keeps them)\n"; 1)
   | _ -> if units = Some 1 || rest = Some 1 then 1 else 0
+
+(* whoever read the report has seen enough: dune test | head *)
+let run ?library ?libraries ?promote ?options () =
+  try run_all ?library ?libraries ?promote ?options () with Sys_error m when Text.contains m "Broken pipe" -> 141
 
 let main ?libraries () = exit (run ?libraries ())

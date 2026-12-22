@@ -1,4 +1,4 @@
-(** A screenshot against the one kept next to the test, see {!Driver.PAGE.expect_screenshot}. *)
+(** A screenshot against the one kept next to the test, see {!Steps.PAGE.expect_screenshot}. *)
 
 (** [take] a picture and compare it with [screenshots/<name>.<system>.png]; [differ] gives the share of pixels that differ and
     a picture of them. An error is the message of the failure. *)

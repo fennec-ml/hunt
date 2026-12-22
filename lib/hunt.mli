@@ -6,9 +6,9 @@
     - {!Browser}: [let%browser], a real Chrome.
     - {!System}: [let%system], whole programs, their processes, files and ports.
 
-    Around them: {!App} says how to start the program under test, {!Stub} stands in for the services it calls, {!Websocket} is what {!Http.websocket} opens and {!Stream} what
-    {!Http.stream} reads, {!Load} asks
-    many times at once, {!Clock} is a clock the test moves.
+    Around them: {!App} says how to start the program under test, {!Stub} stands in for the services it calls, {!Load} asks many
+    times at once, {!Clock} is a clock the test moves. {!Websocket} is what {!Http.websocket} opens, {!Stream} what
+    {!Http.stream} reads.
 
     One stanza wires a library's own tests, and one of the same shape a folder of tests against the running program:
     {v

@@ -1,121 +1,204 @@
+(** What the steps of a browser test ask of a page: the real one in a Chrome ({!Cdp_backend}), or a fake in hunt's own tests.
+    Types only, so this file is its own interface.
+
+    What a step waits for is data, a {!Cond.t}. The page waits for it on its own, in one round trip; if the time runs out, it
+    says why, as a {!Diag.t}. *)
+
 module Cond = struct
   type t =
-    | Visible of string                         (* exists, rendered, non-zero box, not hidden *)
-    | Hidden of string                          (* absent, or present but not visible *)
-    | Present of string                         (* matches >= 1 *)
-    | Detached of string                        (* matches 0 *)
-    | Text of string * string                   (* selector's textContent CONTAINS substring *)
-    | Value of string * string                  (* selector's value EQUALS *)
-    | Checked of string * bool                  (* selector's checked PROPERTY EQUALS (checkbox/radio) *)
-    | Attr of string * string * string          (* selector, name, value EQUALS *)
-    | Count of string * int                     (* querySelectorAll length EQUALS *)
-    | Url of string                             (* location.pathname+search CONTAINS *)
-    | Actionable of string                      (* visible + stable + enabled + hit-testable *)
-    | Js of string                              (* a SYNC boolean JS expression is true *)
-    | No_errors  (* the page logged no error or warning *)
+    | Visible of string
+    | Hidden of string  (** nothing that matches can be seen, or nothing matches *)
+    | Present of string
+    | Detached of string
+    | Text of string * string  (** contains *)
+    | Text_is of string * string  (** but for white space *)
+    | Text_not of string * string  (** does not contain *)
+    | Texts of string * string list  (** of all that can be seen, in order *)
+    | Value of string * string
+    | Checked of string * bool
+    | Enabled of string * bool
+    | Focused of string
+    | In_view of string
+    | Style of string * string * string  (** the property as the browser computed it *)
+    | Attr of string * string * string
+    | Count of string * int
+    | Url of string  (** path and query contain *)
+    | Url_is of string
+    | Actionable of string  (** visible, enabled, at rest, and nothing over it *)
+    | Js of string  (** a synchronous expression is true *)
+    | No_errors
 
-  (* the selector a condition is about, for diagnostics (None for url / raw js) *)
   let selector = function
-    | Visible s | Hidden s | Present s | Detached s | Text (s, _) | Value (s, _) | Checked (s, _)
-    | Attr (s, _, _) | Count (s, _) | Actionable s -> Some s
-    | Url _ | Js _ | No_errors -> None
+    | Visible s | Hidden s | Present s | Detached s | Text (s, _) | Text_is (s, _) | Text_not (s, _) | Texts (s, _) | Value (s, _) | Checked (s, _)
+    | Enabled (s, _) | Focused s | In_view s | Style (s, _, _) | Attr (s, _, _) | Count (s, _) | Actionable s -> Some s
+    | Url _ | Url_is _ | Js _ | No_errors -> None
 end
 
-(* A failure diagnostic: a STRUCTURED snapshot of why a condition didn't hold, captured in
-   the page at the moment of failure. The [reason] says precisely what went wrong; the other
-   fields carry the real surrounding content the error renderer presents. The DSL pairs this
-   with the {!Cond.t} (which holds the EXPECTED values) when formatting. *)
+(** Why it did not come about. Next to the reason, what the page looked like at that moment. *)
 module Diag = struct
   type reason =
-    | No_match                       (* 0 elements matched the selector *)
-    | Hidden_display of string       (* present but display:<value> *)
-    | Hidden_visibility of string    (* present but visibility:<value> *)
-    | Hidden_opacity                 (* present but opacity:0 *)
-    | Zero_size                      (* present, shown, but a zero-area box *)
-    | Disabled                       (* visible but the element is [disabled] *)
-    | Covered of string              (* visible but covered at its centre by <this element> *)
-    | Not_hit_testable               (* visible but elementFromPoint found nothing (off-screen) *)
-    | Still_visible                  (* expected hidden, but it is still visible *)
-    | Still_present of int           (* expected detached, but N still match *)
-    | Wrong_count of int             (* expected a count; the actual count is N *)
-    | Text_mismatch of string        (* element found; actual textContent (≠ expected substring) *)
-    | Value_mismatch of string option(* element found; actual value (None = property absent) *)
-    | Checked_mismatch of bool       (* element found; actual checked property (≠ expected) *)
-    | Attr_absent                    (* element found; the attribute is null *)
-    | No_option of string * string list (* a <select> has no option with this value or label; its options *)
-    | Attr_mismatch of string        (* element found; attribute present with this (wrong) value *)
-    | Url_mismatch of string         (* the actual url (≠ expected substring) *)
-    | Js_false                       (* a boolean JS predicate stayed false *)
-    | Js_threw of string             (* a JS predicate / eval threw this error *)
-    | Nav_error of string            (* navigation failed with this errorText (e.g. net::ERR_…) *)
-    | Nav_timeout                    (* navigation never fired its load event *)
-    | Backend_error of string        (* a CDP / connection-level failure *)
-    | Logged  (* errors were logged; they are in [logs] *)
-    | Picture of string  (* a screenshot differs, or there is none to compare with *)
+    | No_match
+    | In_frame of string  (** what would match, inside a frame *)
+    | Bad_selector of string
+    | Hidden_display of string
+    | Hidden_visibility of string
+    | Hidden_opacity
+    | Zero_size
+    | Disabled
+    | Still_enabled
+    | Moving
+    | Covered of string  (** by this element *)
+    | Not_hit_testable
+    | Out_of_view
+    | Still_visible
+    | Still_present of int
+    | Wrong_count of int
+    | Text_mismatch of string
+    | Texts_mismatch of string list
+    | Value_mismatch of string option  (** None: it has no value *)
+    | Checked_mismatch of bool
+    | Not_focused of string  (** this one has it, or [""] *)
+    | Style_mismatch of string
+    | Attr_absent
+    | Attr_mismatch of string
+    | No_option of string * string list  (** the one asked for, and those there are *)
+    | Refused of string  (** the element does not take this *)
+    | Url_mismatch of string
+    | Js_false
+    | Js_threw of string
+    | Nav_error of string
+    | Nav_timeout
+    | Nothing_came of string  (** the dialog, page or file that was to *)
+    | Backend_error of string
+    | Logged  (** see [logs] *)
+    | Picture of string
     | Unknown of string
 
   type t = {
     reason : reason;
-    selector : string option;        (* the (scoped) selector this concerns, if any *)
-    matched : int;                   (* querySelectorAll count, -1 when N/A *)
-    outer_html : string option;      (* the matched element's outerHTML, truncated + one-lined *)
-    probe : (string * bool) list;    (* progressive selector parts: (prefix, did it match?) *)
+    selector : string option;
+    matched : int;  (** elements, -1 if it is not about any *)
+    other : int option;  (** the element has not the text, but this one of the others that match has *)
+    outer_html : string option;
+    probe : (string * bool) list;  (** the selector part by part, and whether so much of it matches *)
     url : string;
-    ready : string;                  (* document.readyState *)
-    logs : string list;              (* captured console / pageerror lines, most-recent last *)
+    ready : string;  (** [document.readyState], and the status if the server answered with an error *)
+    logs : string list;
   }
 
-  let make ?(selector = None) ?(matched = -1) ?(outer_html = None) ?(probe = [])
-      ?(url = "") ?(ready = "") ?(logs = []) reason =
-    { reason; selector; matched; outer_html; probe; url; ready; logs }
+  let make ?(selector = None) ?(matched = -1) ?(other = None) ?(outer_html = None) ?(probe = []) ?(url = "") ?(ready = "") ?(logs = []) reason =
+    { reason; selector; matched; other; outer_html; probe; url; ready; logs }
+end
 
-  let empty = make (Unknown "")
+module Action = struct
+  type file = { filename : string; content_type : string; data : string }
+
+  type t =
+    | Click of { right : bool; times : int; holding : string option }
+    | Hover
+    | Fill of string
+    | Type of string  (** key by key *)
+    | Press of string
+    | Check of bool
+    | Focus
+    | Blur
+    | Scroll
+    | Upload of file list
+    | Drag of string  (** onto this one *)
+
+  (** What it waits for. A file field is often hidden, and a key goes to whatever is there. *)
+  let needs selector : t -> Cond.t = function
+    | Click _ | Hover | Fill _ | Type _ | Check _ | Drag _ -> Actionable selector
+    | Press _ | Focus | Blur | Scroll | Upload _ -> Present selector
+end
+
+(** What the page finds itself in; [None] is as it was. *)
+module Surroundings = struct
+  type t = {
+    dark : bool option;
+    reduced_motion : bool option;
+    print : bool option;
+    mobile : bool option;
+    offline : bool option;
+    locale : string option;
+    timezone : string option;
+    location : (float * float) option;
+    allow : string list;
+  }
 end
 
 module type S = sig
   type t
+  type 'a outcome := ('a, Diag.t) result
 
-  (* go to an absolute URL and wait (on a real load event, not a poll) until it has loaded *)
-  val navigate : t -> url:string -> timeout:float -> (unit, Diag.t) result
+  val navigate : t -> url:string -> timeout:float -> unit outcome
+  val move : t -> [ `Back | `Forward | `Reload ] -> timeout:float -> unit outcome
+  val wait : t -> Cond.t -> timeout:float -> unit outcome
 
-  (* the ONE wait primitive: block until [cond] holds or [timeout] elapses. Event-driven;
-     no caller-side polling. On timeout, a precise diagnostic. *)
-  val wait : t -> Cond.t -> timeout:float -> (unit, Diag.t) result
+  (** Waits for what the action {!Action.needs}, too. *)
+  val act : t -> selector:string -> Action.t -> timeout:float -> unit outcome
 
-  (* actions — the DSL guarantees the precondition (Actionable/Present) via [wait] first *)
-  val click : t -> selector:string -> unit
-  val fill : t -> selector:string -> value:string -> (unit, Diag.t) result
-  val press : t -> selector:string -> key:string -> unit
+  (** What happened since the last call that the test did not do itself. *)
+  val notes : t -> string list
 
-  (* put one file into an <input type=file> (as if the user picked it), then fire input + change *)
-  val upload : t -> selector:string -> filename:string -> content_type:string -> data:string -> unit
+  (** {2 Reads, without a wait} *)
 
-  (* drag [source] onto [target]: the HTML drag-and-drop event sequence over one DataTransfer *)
-  val drag : t -> source:string -> target:string -> unit
-
-  (* one-shot reads (no wait) for the read_* pipe terminals *)
   val read_text : t -> selector:string -> string option
+  val read_texts : t -> selector:string -> string list
   val read_value : t -> selector:string -> string option
   val read_attr : t -> selector:string -> name:string -> string option
   val read_count : t -> selector:string -> int
   val current_url : t -> string
 
-  (* escape hatch: evaluate JS (awaiting promises), return its value as a string *)
+  (** Promises awaited, the value as text. *)
   val eval : t -> string -> string
 
-  (* a PNG of the page, or None if unavailable; best-effort, never raises *)
-  val screenshot : t -> string option
+  (** {2 What a step brings about besides} *)
+
+  (** From now on: say yes or no, and to a prompt this. *)
+  val answer_dialogs : t -> yes:bool -> text:string -> unit
+
+  (** One with this text has appeared, or does. *)
+  val dialog : t -> string -> timeout:float -> unit outcome
+
+  (** Called before the step; the result waits for the first page, or file, that came of it. *)
+  val opening : t -> timeout:float -> t outcome
+
+  val downloading : t -> timeout:float -> Action.file outcome
+
+  (** {2 The world around the page} *)
+
+  (** A page of its own in a context of its own, for as long as this one. *)
   val sibling : t -> t
 
-  (* The window's size. *)
   val resize : t -> width:int -> height:int -> unit
+  val surround : t -> Surroundings.t -> unit
 
-  (* Stop the clock of documents opened from now on at a time JavaScript can parse. *)
-  val at_time : t -> string -> (unit, Diag.t) result
+  (** Stop the clock of the documents opened from now on. *)
+  val at_time : t -> string -> unit outcome
 
-  (* A PNG of the page or of one element, taken when it no longer changes, animations off. *)
-  val picture : t -> selector:string option -> timeout:float -> (string, string) result
+  val advance : t -> float -> unit outcome
 
-  (* Two PNGs: the share of pixels that visibly differ, and a picture of where. *)
+  (** Requests to these addresses do not leave the browser. *)
+  val intercept : t -> string -> (Stub.request -> Stub.reply) -> unit
+
+  val cookie : t -> string -> string option
+  val set_cookie : t -> url:string -> string -> string -> unit
+
+  (** Everything that says who this is, and going on as them where they left off. *)
+  type session
+
+  val session : t -> session
+  val resume : t -> session -> timeout:float -> unit outcome
+
+  (** {2 Pictures} *)
+
+  (** Whatever is there, if anything. *)
+  val screenshot : t -> string option
+
+  (** The page or an element, once it stands still. *)
+  val picture : t -> selector:string option -> hiding:string option -> timeout:float -> (string, string) result
+
+  (** The share of pixels that differ, and a picture of where. *)
   val picture_difference : t -> string -> string -> (float * string, string) result
 end

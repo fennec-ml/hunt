@@ -19,9 +19,12 @@
     looked like, what the page logged, and what usually causes this.
 
     An element is named by a CSS selector, or as a person would: [text=Sign in] is the innermost element with exactly that
-    text, [label=Email] the field with that label or placeholder. Both work after a CSS scope: [".cart text=Remove"]. *)
+    text, [label=Email] the field with that label or placeholder. Both work after a CSS scope: [".cart text=Remove"].
+    [li:has-text("Pears") button] is the button in the item that says so, [li nth=0] the first item and [nth=-1] the last,
+    [".cart >> text=Remove"] the second inside the first. Open shadow roots are searched like the rest of the page; into a
+    frame of the same site it goes with [">>"]: ["iframe >> text=Pay"]. {!Http} reads the same language. *)
 
-include Driver.PAGE
+include Steps.PAGE
 include module type of Hunt_unit.Text
 
 (** Register a test without the ppx, against an app of its own if given. *)

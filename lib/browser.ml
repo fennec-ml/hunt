@@ -24,7 +24,11 @@ let of_run (w : Scenario.world) =
   match !running with
   | Some r when r.of_run == w.sw -> r
   | _ ->
-    let browser = Eio.Lazy.from_fun ~cancel:`Protect (fun () -> Chrome.launch ~sw:w.sw ~env:w.env ~headed:w.options.headed ()) in
+    let browser = Eio.Lazy.from_fun ~cancel:`Protect (fun () ->
+        let b = Chrome.launch ~sw:w.sw ~env:w.env ~headed:w.options.headed () in
+        Cdp_backend.Context.watch b;
+        b)
+    in
     let r = { of_run = w.sw; browser; ready = Eio.Stream.create max_int; coming = 0; expected = 0 } in
     running := Some r;
     r
@@ -48,11 +52,14 @@ let open_context (w : Scenario.world) running =
       attempt (fun () -> Cdp_backend.create ~headed (Cdp_backend.Context.create browser));
       `Stop_daemon)
 
-let with_page (w : Scenario.world) f =
-  let running = of_run w in
+(* a page in a window: a context and a page for this test alone, with nothing hidden about it *)
+let with_window running f =
+  let page = Cdp_backend.create ~headed:true (Cdp_backend.Context.create (Eio.Lazy.force running.browser)) in
+  Fun.protect ~finally:(fun () -> try Cdp_backend.dispose page with Cdp.Protocol_error _ -> ()) (fun () -> f page)
+
+let with_ready_page (w : Scenario.world) running f =
   if running.coming = 0 then open_context w running;
   running.coming <- running.coming - 1;
-  running.expected <- running.expected - 1;
   if running.coming = 0 && running.expected > 0 && not w.options.headed then open_context w running;
   match Eio.Stream.take running.ready with
   | Error e -> raise e
@@ -60,6 +67,11 @@ let with_page (w : Scenario.world) f =
     match f lease.page with
     | outcome -> lease.give_back ~clean:(outcome = None); outcome
     | exception e -> lease.give_back ~clean:false; raise e)
+
+let with_page (w : Scenario.world) ~window f =
+  let running = of_run w in
+  running.expected <- running.expected - 1;
+  if window then with_window running f else with_ready_page w running f
 
 (* before the first test, while its app starts *)
 let warm (w : Scenario.world) tests =
@@ -75,7 +87,7 @@ let save_screenshot dir name png =
 
 (* one try, on a page of its own *)
 let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance option) body : Failure.t option =
-  with_page w @@ fun backend ->
+  with_page w ~window:(Hunt_unit.contains case.name "[window]") @@ fun backend ->
   let clock = Eio.Stdenv.clock w.env in
   let base_url, endpoints = match app with Some a -> (Url.origin a.url ^ a.url.path, a.endpoints) | None -> ("", []) in
   let page =

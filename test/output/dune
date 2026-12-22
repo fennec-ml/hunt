@@ -18,7 +18,7 @@
     (pipe-stdout
      (with-accepted-exit-codes
       1
-      (run ./failures.exe))
+      (run ./failures.exe --jobs 1))
      (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ in [0-9.]+ s/ in _ s/; s/slowest .*/slowest _/"))))))
 
 (rule

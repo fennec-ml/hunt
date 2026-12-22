@@ -1,52 +1,12 @@
-(* what [Make]'s signature in the interface says *)
-module type PAGE = sig
-  type page
-  val goto : ?host:string -> ?endpoint:string -> string -> page -> page
-  val another : ?name:string -> page -> page
-  val click : string -> page -> page
-  val fill : string -> string -> page -> page
-  val press : string -> string -> page -> page
-  val upload : string -> filename:string -> ?content_type:string -> string -> page -> page
-  val drag : string -> string -> page -> page
-  val type_enter : string -> string -> page -> page
-  val within : string -> (page -> 'a) -> page -> page
-  val wait_up_to : float -> page -> page
-  val wait_visible : string -> page -> page
-  val wait_hidden : string -> page -> page
-  val expect_visible : string -> page -> page
-  val expect_hidden : string -> page -> page
-  val expect_present : string -> page -> page
-  val expect_detached : string -> page -> page
-  val expect_text : string -> string -> page -> page
-  val expect_value : string -> string -> page -> page
-  val expect_checked : string -> page -> page
-  val expect_unchecked : string -> page -> page
-  val expect_attr : string -> string -> string -> page -> page
-  val expect_count : string -> int -> page -> page
-  val expect_url : string -> page -> page
-  val expect_js : ?descr:string -> string -> page -> page
-  val wait_for : ?descr:string -> string -> page -> page
-  val read_text : string -> page -> string
-  val read_count : string -> page -> int
-  val read_value : string -> page -> string option
-  val read_attr : string -> string -> page -> string option
-  val read_url : page -> string
-  val expect_no_errors : page -> page
-  val expect_screenshot : ?selector:string -> ?tolerance:float -> string -> page -> page
-  val resize : int -> int -> page -> page
-  val at_time : string -> page -> page
-  val eval : string -> page -> page
-  val eval_get : string -> page -> string
-end
-
 module Make (B : Backend.S) = struct
   module Cond = Backend.Cond
   module Diag = Backend.Diag
+  module Action = Backend.Action
 
-  type backend = B.t
+  type file = Action.file = { filename : string; content_type : string; data : string }
 
   type page = {
-    backend : backend;
+    backend : B.t;
     now : unit -> float;        (* for per-step timing in the trace *)
     base_url : string;          (* prepended to a leading-'/' path in [goto] *)
     endpoints : (string * string) list; (* name→url of the app's forced endpoint ports, for [goto ~endpoint] *)
@@ -58,7 +18,7 @@ module Make (B : Backend.S) = struct
 
   exception Step_failed
 
-  let scoped p sel = if p.scope = "" then sel else p.scope ^ " " ^ sel
+  let scoped p sel = if p.scope = "" then sel else p.scope ^ " >> " ^ sel
   (* labels quote selectors and clip long values, so a trace line stays one readable row *)
   let q s = "\"" ^ s ^ "\""
   let trunc n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 1)) ^ "..."
@@ -70,28 +30,52 @@ module Make (B : Backend.S) = struct
   let record p ?cond ~label (run : unit -> (unit, Diag.t) result) : page =
     let label = if p.who = "" then label else p.who ^ " › " ^ label in
     let idx = List.length !(p.trace) + 1 in
-    p.trace := { Failure.index = idx; label; status = Failure.Running; ms = 0.0 } :: !(p.trace);
+    p.trace := { Failure.index = idx; label; status = Failure.Running; ms = 0.0; notes = [] } :: !(p.trace);
     let t0 = p.now () in
+    let ended status = set_head p (fun s -> { s with Failure.status; ms = (p.now () -. t0) *. 1000.0; notes = B.notes p.backend }) in
     match run () with
-    | Ok () -> set_head p (fun s -> { s with Failure.status = Failure.Ok; ms = (p.now () -. t0) *. 1000.0 }); p
-    | Error d -> set_head p (fun s -> { s with Failure.status = Failure.Failed (cond, d); ms = (p.now () -. t0) *. 1000.0 }); raise Step_failed
+    | Ok () -> ended Failure.Ok; p
+    | Error d -> ended (Failure.Failed (cond, d)); raise Step_failed
 
-  let wait_cond p ?cond ~label c = record p ?cond:(Some (match cond with Some x -> x | None -> c)) ~label (fun () -> B.wait p.backend c ~timeout:p.timeout)
+  let wait_cond p ~label c = record p ~cond:c ~label (fun () -> B.wait p.backend c ~timeout:p.timeout)
 
   (* ---- navigation ---- *)
 
   (* another name for the same server: the hostname in the address, the port kept *)
   let with_host base host = let u = Url.parse base in Url.origin { u with host } ^ u.path
 
-  let another ?(name = "page 2") p =
+  (* a step that makes something *)
+  let making p ~label f =
     let made = ref None in
+    ignore (record p ~label (fun () -> Result.map (fun x -> made := Some x) (f ())));
+    Option.get !made
+
+  let another ?(name = "page 2") p =
     let p' = { p with who = name; scope = "" } in
-    ignore
-      (record p' ~label:"another page" (fun () ->
-           match B.sibling p.backend with
-           | b -> made := Some b; Ok ()
-           | exception e -> Error (Diag.make (Diag.Backend_error (Printexc.to_string e)))));
-    match !made with Some backend -> { p' with backend } | None -> raise Step_failed
+    { p' with backend = making p' ~label:"another page" (fun () -> match B.sibling p.backend with
+        | b -> Ok b
+        | exception Cdp.Protocol_error e -> Error (Diag.make (Backend_error e))) }
+
+  let move name how p = record p ~label:name (fun () -> B.move p.backend how ~timeout:p.timeout)
+  let reload p = move "reload" `Reload p
+  let back p = move "back" `Back p
+  let forward p = move "forward" `Forward p
+
+  let opened_by ?(name = "new page") step p =
+    let came = B.opening p.backend in
+    ignore (step p);
+    let p' = { p with who = name; scope = "" } in
+    { p' with backend = making p' ~label:"opens" (fun () -> came ~timeout:p.timeout) }
+
+  let downloaded_by step p =
+    let came = B.downloading p.backend in
+    ignore (step p);
+    making p ~label:"the download" (fun () -> came ~timeout:p.timeout)
+
+  let answering p label yes text = record p ~label (fun () -> B.answer_dialogs p.backend ~yes ~text; Ok ())
+  let accept_dialogs ?(typing = "") p = answering p "accept_dialogs" true typing
+  let dismiss_dialogs p = answering p "dismiss_dialogs" false ""
+  let expect_dialog text p = record p ~label:(Printf.sprintf "expect_dialog %s" (q (trunc 40 text))) (fun () -> B.dialog p.backend text ~timeout:p.timeout)
 
   let goto ?host ?endpoint path p =
     (* resolve the base: [~endpoint] names a target port (via the shared resolver, which owns the
@@ -110,41 +94,34 @@ module Make (B : Backend.S) = struct
             Error (Diag.make (Diag.Nav_error (Printf.sprintf "no app to open it on: give the runner one, Hunt.main ~app:(Hunt.App.command ...) (), or set %s" App.env_url)))
           else B.navigate p.backend ~url ~timeout:p.timeout)
 
-  (* ---- actions: wait for the precondition, then act (both inside one trace step) ---- *)
-  let click sel p =
+  (* ---- actions ---- *)
+  let act p sel ?label action =
     let s = scoped p sel in
-    record p ~cond:(Cond.Actionable s) ~label:(Printf.sprintf "click %s" (q s)) (fun () ->
-        match B.wait p.backend (Cond.Actionable s) ~timeout:p.timeout with
-        | Ok () -> B.click p.backend ~selector:s; Ok ()
-        | Error _ as e -> e)
-  let fill sel v p =
-    let s = scoped p sel in
-    record p ~cond:(Cond.Actionable s) ~label:(Printf.sprintf "fill %s %s" (q s) (q (trunc 40 v))) (fun () ->
-        match B.wait p.backend (Cond.Actionable s) ~timeout:p.timeout with
-        | Ok () -> B.fill p.backend ~selector:s ~value:v
-        | Error _ as e -> e)
-  let press sel key p =
-    let s = scoped p sel in
-    record p ~cond:(Cond.Present s) ~label:(Printf.sprintf "press %s %s" (q s) (q key)) (fun () ->
-        match B.wait p.backend (Cond.Present s) ~timeout:p.timeout with
-        | Ok () -> B.press p.backend ~selector:s ~key; Ok ()
-        | Error _ as e -> e)
-  let upload sel ~filename ?(content_type = "application/octet-stream") data p =
-    let s = scoped p sel in
-    record p ~cond:(Cond.Present s)
-      ~label:(Printf.sprintf "upload %s %s (%d bytes)" (q s) (q filename) (String.length data)) (fun () ->
-        match B.wait p.backend (Cond.Present s) ~timeout:p.timeout with
-        | Ok () -> B.upload p.backend ~selector:s ~filename ~content_type ~data; Ok ()
-        | Error _ as e -> e)
-  let drag src dst p =
-    let s = scoped p src and d = scoped p dst in
-    record p ~cond:(Cond.Actionable s) ~label:(Printf.sprintf "drag %s onto %s" (q s) (q d)) (fun () ->
-        match B.wait p.backend (Cond.Actionable s) ~timeout:p.timeout with
-        | Error _ as e -> e
-        | Ok () -> (
-          match B.wait p.backend (Cond.Visible d) ~timeout:p.timeout with
-          | Ok () -> B.drag p.backend ~source:s ~target:d; Ok ()
-          | Error _ as e -> e))
+    record p ~cond:(Action.needs s action) ~label:(match label with Some f -> f (q s) | None -> q s) (fun () -> B.act p.backend ~selector:s action ~timeout:p.timeout)
+
+  let named name s = name ^ " " ^ s
+  let click ?holding sel p =
+    let with_key = match holding with Some k -> Printf.sprintf " ~holding:%s" (q k) | None -> "" in
+    act p sel ~label:(named ("click" ^ with_key)) (Click { right = false; times = 1; holding })
+  let double_click sel p = act p sel ~label:(named "double_click") (Click { right = false; times = 2; holding = None })
+  let right_click sel p = act p sel ~label:(named "right_click") (Click { right = true; times = 1; holding = None })
+  let hover sel p = act p sel ~label:(named "hover") Hover
+  let check sel p = act p sel ~label:(named "check") (Check true)
+  let uncheck sel p = act p sel ~label:(named "uncheck") (Check false)
+  let focus sel p = act p sel ~label:(named "focus") Focus
+  let blur sel p = act p sel ~label:(named "blur") Blur
+  let scroll_to sel p = act p sel ~label:(named "scroll_to") Scroll
+  let with_value name v s = Printf.sprintf "%s %s %s" name s (q (trunc 40 v))
+  let fill sel v p = act p sel ~label:(with_value "fill" v) (Fill v)
+  let type_text sel v p = act p sel ~label:(with_value "type_text" v) (Type v)
+  let press sel key p = act p sel ~label:(with_value "press" key) (Press key)
+  let upload_files sel files p =
+    let files = List.map (fun (filename, content_type, data) -> { filename; content_type; data }) files in
+    let size = List.fold_left (fun n f -> n + String.length f.data) 0 files in
+    let label s = Printf.sprintf "upload %s %s (%d bytes)" s (String.concat " " (List.map (fun f -> q f.filename) files)) size in
+    act p sel ~label (Upload files)
+  let upload sel ~filename ?(content_type = "application/octet-stream") data p = upload_files sel [ (filename, content_type, data) ] p
+  let drag src dst p = let d = scoped p dst in act p src ~label:(fun s -> Printf.sprintf "drag %s onto %s" s (q d)) (Drag d)
   let type_enter sel v p = p |> fill sel v |> press sel "Enter"
 
   (* ---- scoping ---- *)
@@ -159,6 +136,16 @@ module Make (B : Backend.S) = struct
   let expect_present sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_present %s" (q s)) (Cond.Present s)
   let expect_detached sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_detached %s" (q s)) (Cond.Detached s)
   let expect_text sel t p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_text %s %s" (q s) (q (trunc 40 t))) (Cond.Text (s, t))
+  let on name sel ?(more = "") make p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "%s %s%s" name (q s) more) (make s)
+  let expect_text_is sel t p = on "expect_text_is" sel ~more:(" " ^ q (trunc 40 t)) (fun s -> Text_is (s, t)) p
+  let expect_no_text sel t p = on "expect_no_text" sel ~more:(" " ^ q (trunc 40 t)) (fun s -> Text_not (s, t)) p
+  let expect_texts sel l p = on "expect_texts" sel ~more:(Printf.sprintf " [ %s ]" (trunc 60 (String.concat "; " (List.map q l)))) (fun s -> Texts (s, l)) p
+  let expect_enabled sel p = on "expect_enabled" sel (fun s -> Enabled (s, true)) p
+  let expect_disabled sel p = on "expect_disabled" sel (fun s -> Enabled (s, false)) p
+  let expect_focused sel p = on "expect_focused" sel (fun s -> Focused s) p
+  let expect_in_view sel p = on "expect_in_view" sel (fun s -> In_view s) p
+  let expect_style sel name v p = on "expect_style" sel ~more:(Printf.sprintf " %s: %s" name v) (fun s -> Style (s, name, v)) p
+  let expect_url_is url p = wait_cond p ~label:(Printf.sprintf "expect_url_is %s" (q url)) (Url_is url)
   let expect_value sel v p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_value %s %s" (q s) (q (trunc 40 v))) (Cond.Value (s, v))
   let expect_checked sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_checked %s" (q s)) (Cond.Checked (s, true))
   let expect_unchecked sel p = let s = scoped p sel in wait_cond p ~label:(Printf.sprintf "expect_unchecked %s" (q s)) (Cond.Checked (s, false))
@@ -173,23 +160,56 @@ module Make (B : Backend.S) = struct
     let s = scoped p sel in
     ignore (wait_cond p ~label:(Printf.sprintf "read_text %s" (q s)) (Cond.Present s));
     Option.value ~default:"" (B.read_text p.backend ~selector:s)
+  let is_visible sel p = Result.is_ok (B.wait p.backend (Visible (scoped p sel)) ~timeout:0.)
+  let read_texts sel p = B.read_texts p.backend ~selector:(scoped p sel)
   let read_count sel p = B.read_count p.backend ~selector:(scoped p sel)
   let read_value sel p = B.read_value p.backend ~selector:(scoped p sel)
   let read_attr sel name p = B.read_attr p.backend ~selector:(scoped p sel) ~name
   let read_url p = B.current_url p.backend
 
-  let expect_no_errors p = wait_cond p ~label:"expect_no_errors" Cond.No_errors
+  (* what was logged stays logged: nothing to wait for *)
+  let expect_no_errors p = ignore (wait_cond { p with timeout = 0. } ~label:"expect_no_errors" No_errors); p
 
   (* ---- pictures ---- *)
   let resize width height p = record p ~label:(Printf.sprintf "resize %d %d" width height) (fun () -> B.resize p.backend ~width ~height; Ok ())
   let at_time time p = record p ~label:(Printf.sprintf "at_time %s" (q time)) (fun () -> B.at_time p.backend time)
 
-  let expect_screenshot ?selector ?(tolerance = 0.) name p =
+  let advance seconds p = record p ~label:(Printf.sprintf "advance %g" seconds) (fun () -> B.advance p.backend seconds)
+
+  let surroundings ?dark ?reduced_motion ?print ?mobile ?offline ?locale ?timezone ?location ?(allow = []) p =
+    record p ~label:"surroundings" (fun () ->
+        B.surround p.backend { dark; reduced_motion; print; mobile; offline; locale; timezone; location; allow };
+        Ok ())
+
+  let intercept address answer p =
+    let full = if String.starts_with ~prefix:"/" address then Url.origin (Url.parse p.base_url) ^ address else address in
+    record p ~label:(Printf.sprintf "intercept %s" (q address)) (fun () -> B.intercept p.backend full answer; Ok ())
+
+  let read_cookie name p = B.cookie p.backend name
+  let set_cookie name value p = record p ~label:(Printf.sprintf "set_cookie %s" (q name)) (fun () -> B.set_cookie p.backend ~url:p.base_url name value; Ok ())
+
+  (* by app and name; the first to come does the steps while the others wait. If they fail, the next one tries. *)
+  let sessions : (string * string, Eio.Mutex.t * B.session option ref) Hashtbl.t = Hashtbl.create 8
+
+  let remembered name steps p =
+    let key = (p.base_url, name) in
+    let turn, known = match Hashtbl.find_opt sessions key with Some s -> s | None -> let s = (Eio.Mutex.create (), ref None) in Hashtbl.replace sessions key s; s in
+    let first = Eio.Mutex.use_ro turn (fun () ->
+        match !known with
+        | Some _ -> None
+        | None -> let p' = steps p in known := Some (B.session p'.backend); Some { p' with scope = p.scope })
+    in
+    match first, !known with
+    | Some p', _ -> p'
+    | None, Some s -> record p ~label:(Printf.sprintf "remembered %s" (q name)) (fun () -> B.resume p.backend s ~timeout:p.timeout)
+    | None, None -> assert false
+
+  let expect_screenshot ?selector ?hiding ?(tolerance = 0.) name p =
     let selector = match selector, p.scope with None, "" -> None | None, scope -> Some scope | Some s, _ -> Some (scoped p s) in
     record p ~label:(Printf.sprintf "expect_screenshot %s" (q name)) (fun () ->
         let ready = match selector with None -> Ok () | Some s -> B.wait p.backend (Cond.Visible s) ~timeout:p.timeout in
         Result.bind ready (fun () ->
-            Picture.judge ~name ~tolerance ~take:(fun () -> B.picture p.backend ~selector ~timeout:p.timeout) ~differ:(B.picture_difference p.backend)
+            Picture.judge ~name ~tolerance ~take:(fun () -> B.picture p.backend ~selector ~hiding ~timeout:p.timeout) ~differ:(B.picture_difference p.backend)
             |> Result.map_error (fun m -> Diag.make ~selector (Diag.Picture m))))
 
   (* ---- escape hatches (best-effort; for assertions on JS use expect_js) ---- *)

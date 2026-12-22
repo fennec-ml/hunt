@@ -21,9 +21,9 @@ let fails p body = try ignore (body p); false with D.Step_failed -> true
 (* ── what a step does ── *)
 
 let%test "a scope goes before every selector inside it" =
-  let w = world (fun w -> w.visible <- [ ".cart .checkout" ]) in
+  let w = world (fun w -> w.visible <- [ ".cart >> .checkout" ]) in
   ignore (page w |> D.within ".cart" (D.click ".checkout"));
-  w.clicked = [ ".cart .checkout" ]
+  w.clicked = [ ".cart >> .checkout" ]
 
 let%test "a click, and what it brings about" =
   let w = world (fun w -> w.visible <- [ ".btn" ]; w.on_action <- (fun w -> w.visible <- ".result" :: w.visible)) in
@@ -57,6 +57,17 @@ let%test "the window's size" =
   let w = Fake.world () in
   ignore (page w |> D.resize 375 812);
   w.size = (375, 812)
+
+let%test "what the page did meanwhile stands with the step" =
+  let w = world (fun w -> w.visible <- [ ".x" ]; w.on_action <- (fun w -> w.said <- [ "alert \"Hi\"" ])) in
+  List.map (fun (s : Failure.step) -> s.notes) (trace w (fun p -> p |> D.click ".x" |> D.expect_visible ".x")) = [ [ "alert \"Hi\"" ]; [] ]
+
+let%test "remembered: the steps once, then the result" =
+  let times = ref 0 in
+  let ada = D.remembered "ada" (fun p -> incr times; p |> D.goto "/home") in
+  let a = Fake.world () and b = Fake.world () in
+  ignore (page ~base_url:"http://x" a |> ada); ignore (page ~base_url:"http://x" b |> ada); ignore (page ~base_url:"http://y" b |> ada);
+  !times = 2 && a.url = "http://x/home" && b.url = "http://y/home"
 
 (* ── addresses ── *)
 

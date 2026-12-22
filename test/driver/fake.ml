@@ -6,6 +6,7 @@
 
 module Cond = Hunt.Private.Backend.Cond
 module Diag = Hunt.Private.Backend.Diag
+module Action = Hunt.Private.Backend.Action
 
 let contains = Hunt.Unit.contains
 
@@ -30,13 +31,14 @@ type world = {
   mutable logs : string list;
   mutable patience : float list;  (* how long each wait was given *)
   mutable size : int * int;
+  mutable said : string list;  (* what the page does on its own *)
   mutable on_action : world -> unit;
 }
 
 let world () =
   { url = "/"; visible = []; texts = []; values = []; checked = []; attrs = []; counts = [];
     clicked = []; filled = []; pressed = []; uploaded = []; dragged = []; hidden = []; outer = []; probe = [];
-    logs = []; patience = []; size = (1280, 800); on_action = (fun _ -> ()) }
+    logs = []; patience = []; size = (1280, 800); said = []; on_action = (fun _ -> ()) }
 
 type t = world
 
@@ -57,7 +59,10 @@ let holds w (c : Cond.t) =
   | Count (s, n) -> n_match w s = n
   | Url u -> contains w.url u
   | No_errors -> w.logs = []
-  | Js _ -> false (* the fake cannot evaluate JS; such conditions are real-browser only *)
+  | Text_is (s, t) -> List.assoc_opt s w.texts = Some t
+  | Text_not (s, t) -> ( match List.assoc_opt s w.texts with Some x -> not (contains x t) | None -> false )
+  | Url_is u -> w.url = u
+  | Js _ | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ -> false (* the fake cannot evaluate JS; such conditions are real-browser only *)
 
 (* Pick the precise [Diag.reason] for an unmet condition, mirroring what the real in-page
    harness computes — so the DSL→reason mapping and the formatter are proven on the fake,
@@ -75,7 +80,7 @@ let diag w (c : Cond.t) : Diag.t =
     | Present _ -> Diag.No_match
     | Hidden _ -> Diag.Still_visible
     | Detached s -> Diag.Still_present (n_match w s)
-    | Text (s, _) -> ( match List.assoc_opt s w.texts with Some x -> Diag.Text_mismatch x | None -> Diag.No_match )
+    | Text (s, _) | Text_is (s, _) | Text_not (s, _) -> ( match List.assoc_opt s w.texts with Some x -> Diag.Text_mismatch x | None -> Diag.No_match )
     | Value (s, _) -> if not (is_present w s) then Diag.No_match else Diag.Value_mismatch (List.assoc_opt s w.values)
     | Checked (s, _) -> ( match List.assoc_opt s w.checked with Some b -> Diag.Checked_mismatch b | None -> Diag.No_match )
     | Attr (s, n, _) ->
@@ -83,31 +88,37 @@ let diag w (c : Cond.t) : Diag.t =
       else ( match List.find_map (fun (a, b, cc) -> if a = s && b = n then Some cc else None) w.attrs with
              | Some actual -> Diag.Attr_mismatch actual | None -> Diag.Attr_absent )
     | Count _ -> Diag.Wrong_count (if matched < 0 then 0 else matched)
-    | Url _ -> Diag.Url_mismatch w.url
+    | Url _ | Url_is _ -> Diag.Url_mismatch w.url
     | Js _ -> Diag.Js_false
     | No_errors -> Diag.Logged
+    | Texts _ | Enabled _ | Focused _ | In_view _ | Style _ -> Unknown "not on a fake page"
   in
   Diag.make ~selector:sel ~matched ~outer_html ~probe ~url:w.url ~ready:"complete" ~logs:w.logs reason
 
 let navigate w ~url ~timeout:_ = w.url <- url; Ok ()
 let wait w c ~timeout = w.patience <- timeout :: w.patience; if holds w c then Ok () else Error (diag w c)
 
-let click w ~selector = w.clicked <- selector :: w.clicked; w.on_action w
-let fill w ~selector ~value =
-  w.filled <- (selector, value) :: w.filled;
-  w.values <- (selector, value) :: List.remove_assoc selector w.values;
-  w.on_action w;
-  Ok ()
-let press w ~selector ~key = w.pressed <- (selector, key) :: w.pressed; w.on_action w
-let upload w ~selector ~filename ~content_type ~data =
-  w.uploaded <- (selector, filename, content_type, data) :: w.uploaded;
-  w.on_action w
+let act w ~selector (action : Action.t) ~timeout =
+  Result.bind (wait w (Action.needs selector action) ~timeout) @@ fun () ->
+  let done_ () = w.on_action w; Ok () in
+  match action with
+  | Click _ -> w.clicked <- selector :: w.clicked; done_ ()
+  | Fill value ->
+    w.filled <- (selector, value) :: w.filled;
+    w.values <- (selector, value) :: List.remove_assoc selector w.values;
+    done_ ()
+  | Press key -> w.pressed <- (selector, key) :: w.pressed; done_ ()
+  | Upload files -> List.iter (fun (f : Action.file) -> w.uploaded <- (selector, f.filename, f.content_type, f.data) :: w.uploaded) files; done_ ()
+  | Drag target -> Result.bind (wait w (Visible target) ~timeout) (fun () -> w.dragged <- (selector, target) :: w.dragged; done_ ())
+  | Hover | Type _ | Check _ | Focus | Blur | Scroll -> done_ ()
 
-let drag w ~source ~target = w.dragged <- (source, target) :: w.dragged; w.on_action w
+let notes w = let n = w.said in w.said <- []; n
+let move _ _ ~timeout:_ = Ok ()
 
 let read_text w ~selector = List.assoc_opt selector w.texts
 let read_value w ~selector = List.assoc_opt selector w.values
 let read_attr w ~selector ~name = List.find_map (fun (s, n, v) -> if s = selector && n = name then Some v else None) w.attrs
+let read_texts w ~selector = Option.to_list (List.assoc_opt selector w.texts)
 let read_count w ~selector = n_match w selector
 let current_url w = w.url
 let eval _ _ = ""
@@ -115,5 +126,18 @@ let screenshot _ = None  (* no rendering surface in the in-memory fake *)
 let sibling (w : t) = { (world ()) with url = w.url }
 let resize w ~width ~height = w.size <- (width, height)
 let at_time _ time = if time = "never" then Error (Diag.make (Unknown "not a time")) else Ok ()
-let picture _ ~selector:_ ~timeout:_ = Error "a fake page has no picture"
+let nothing _ ~timeout:_ = Error (Diag.make (Nothing_came "a fake page does nothing on its own"))
+let opening = nothing
+let downloading = nothing
+let dialog w _ = nothing w
+let answer_dialogs _ ~yes:_ ~text:_ = ()
+let surround _ _ = ()
+let advance _ _ = Ok ()
+let intercept _ _ _ = ()
+let cookie _ _ = None
+let set_cookie _ ~url:_ _ _ = ()
+type session = string
+let session w = w.url
+let resume w url ~timeout:_ = w.url <- url; Ok ()
+let picture _ ~selector:_ ~hiding:_ ~timeout:_ = Error "a fake page has no picture"
 let picture_difference _ _ _ = Ok (0., "")

@@ -7,7 +7,8 @@ type step_status =
   | Failed of Cond.t option * Diag.t    (* an assertion/action timed out, with its diagnostic *)
   | Running                             (* in flight when the test errored / timed out *)
 
-type step = { index : int; label : string; status : step_status; ms : float }
+(* [notes] are what happened meanwhile that the test did not do: a dialog, another element that matches too *)
+type step = { index : int; label : string; status : step_status; ms : float; notes : string list }
 
 type kind =
   | Assertion          (* a step's condition failed (the last step is [Failed _]) *)
@@ -73,7 +74,8 @@ let render_trace b ~c trace =
         let ms = match s.status with Running -> "" | _ -> Printf.sprintf "%.0fms" s.ms in
         line b
           (Printf.sprintf "    %s %s  %s  %s  %s" marker (pad_left idxw (string_of_int s.index))
-             (pad_right labelw (truncate labelw s.label)) status ms))
+             (pad_right labelw (truncate labelw s.label)) status ms);
+        List.iter (fun n -> line b (Printf.sprintf "      %s  · %s" (pad_left idxw "") n)) s.notes)
       trace;
     Buffer.add_char b '\n'
   end
@@ -107,6 +109,10 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
    | Diag.No_match ->
      line b (Printf.sprintf "      no element matches  %s" sel);
      probe ()
+   | Diag.In_frame s ->
+     line b (Printf.sprintf "      no element of the page itself matches  %s" sel);
+     line b (Printf.sprintf "      in a frame there is one:  %s" (q s))
+   | Diag.Bad_selector m -> line b (Printf.sprintf "      %s is not a selector:  %s" sel m)
    | Diag.Hidden_display v ->
      line b (Printf.sprintf "      %s is present but not shown — display:%s" sel v); outer ()
    | Diag.Hidden_visibility v ->
@@ -117,6 +123,14 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
      line b (Printf.sprintf "      %s is present but has a zero-size box (no width or no height)" sel); outer ()
    | Diag.Disabled ->
      line b (Printf.sprintf "      %s is visible but [disabled] — it cannot be interacted with" sel); outer ()
+   | Diag.Still_enabled -> line b (Printf.sprintf "      expected %s to be disabled, but it can be used" sel); outer ()
+   | Diag.Moving -> line b (Printf.sprintf "      %s has not come to rest: an animation still moves it" sel); outer ()
+   | Diag.Out_of_view -> line b (Printf.sprintf "      %s is outside the window; one would have to scroll to it" sel); outer ()
+   | Diag.Not_focused other ->
+     line b (Printf.sprintf "      %s does not have the focus; %s" sel (if other = "" then "nothing has" else other ^ " has it"));
+     outer ()
+   | Diag.Refused why -> line b (Printf.sprintf "      %s does not take this:  %s" sel why); outer ()
+   | Diag.Nothing_came what -> line b ("      " ^ what)
    | Diag.Covered c ->
      line b (Printf.sprintf "      %s is visible but covered at its centre by  %s" sel c);
      line b "      a click would land on that element instead";
@@ -131,9 +145,34 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
      let want = match cond with Some (Cond.Count (_, m)) -> string_of_int m | _ -> "?" in
      line b (Printf.sprintf "      wanted %s to match %s element(s); found %d" sel want n)
    | Diag.Text_mismatch actual ->
-     let want = match cond with Some (Cond.Text (_, s)) -> s | _ -> "?" in
-     line b (Printf.sprintf "      %s exists, but its text does not contain the expected string" sel);
-     render_compare b ~l1:"expected to contain" ~v1:want ~l2:"actual text" ~v2:(truncate 120 (oneline actual));
+     let l1, want, what = match cond with
+       | Some (Cond.Text (_, s)) -> ("expected to contain", s, "its text does not contain the expected string")
+       | Some (Cond.Text_is (_, s)) -> ("expected text", s, "its text is not the expected one")
+       | Some (Cond.Text_not (_, s)) -> ("not expected", s, "its text has what should not be there")
+       | _ -> ("expected", "?", "its text is another")
+     in
+     line b (Printf.sprintf "      %s exists, but %s" sel what);
+     render_compare b ~l1 ~v1:want ~l2:"actual text" ~v2:(truncate 120 (oneline actual));
+     Option.iter (fun n -> line b (Printf.sprintf "      %d elements match and this is the first; number %d has the text" d.Diag.matched n)) d.Diag.other;
+     outer ()
+   | Diag.Texts_mismatch actual ->
+     let want = match cond with Some (Cond.Texts (_, l)) -> l | _ -> [] in
+     line b (Printf.sprintf "      the texts of %s, in order:" sel);
+     let rec rows i = function
+       | [], [] -> ()
+       | w, a ->
+         let head = function [] -> None | x :: _ -> Some x and tail = function [] -> [] | _ :: l -> l in
+         let shown = function Some s -> q (truncate 60 (oneline s)) | None -> "nothing" in
+         (match head w, head a with
+          | Some x, Some y when x = y -> line b (Printf.sprintf "        %d  %s" i (c.good (q x)))
+          | x, y -> line b (Printf.sprintf "        %d  expected %s, got %s" i (c.good (shown x)) (c.bad (shown y))));
+         rows (i + 1) (tail w, tail a)
+     in
+     rows 1 (want, actual)
+   | Diag.Style_mismatch actual ->
+     let name, want = match cond with Some (Cond.Style (_, n, v)) -> (n, v) | _ -> ("?", "?") in
+     line b (Printf.sprintf "      %s exists, but its %s is another" sel name);
+     render_compare b ~l1:"expected" ~v1:want ~l2:"actual" ~v2:actual;
      outer ()
    | Diag.Value_mismatch actual ->
      let want = match cond with Some (Cond.Value (_, s)) -> s | _ -> "?" in
@@ -159,9 +198,9 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
      render_compare b ~l1:"expected" ~v1:want ~l2:"actual" ~v2:(truncate 120 actual);
      outer ()
    | Diag.Url_mismatch actual ->
-     let want = match cond with Some (Cond.Url s) -> s | _ -> "?" in
-     line b "      the URL does not contain the expected string";
-     render_compare b ~l1:"expected to contain" ~v1:want ~l2:"actual url" ~v2:actual
+     let l1, want = match cond with Some (Cond.Url s) -> ("expected to contain", s) | Some (Cond.Url_is s) -> ("expected url", s) | _ -> ("expected", "?") in
+     line b "      the URL is not the expected one";
+     render_compare b ~l1 ~v1:want ~l2:"actual url" ~v2:actual
    | Diag.Js_false ->
      let e = match cond with Some (Cond.Js e) -> e | _ -> "(predicate)" in
      line b (Printf.sprintf "      the JS predicate stayed false:  %s" (truncate 100 e))
@@ -172,7 +211,7 @@ let render_what b ~c (cond : Cond.t option) (d : Diag.t) =
    | Diag.Nav_error e -> line b (Printf.sprintf "      navigation failed:  %s" e)
    | Diag.Nav_timeout -> line b "      navigation did not reach its 'load' event in time"
    | Diag.Backend_error m -> line b (Printf.sprintf "      a browser/protocol error occurred:  %s" (truncate 160 (oneline m)))
-   | Diag.Logged -> line b "      the page logged errors or warnings (below)"
+   | Diag.Logged -> line b "      the page logged errors or warnings, or could not load something (below)"
    | Diag.Picture m -> List.iter (fun l -> line b ("      " ^ l)) (String.split_on_char '\n' m)
    | Diag.Unknown s -> line b (Printf.sprintf "      %s" (if s = "" then "the condition was not met" else s)));
   Buffer.add_char b '\n'
@@ -196,7 +235,9 @@ let render_hint b ~c (d : Diag.t) =
   let say lines = line b ("  " ^ c.sect "hint"); List.iter (fun l -> line b ("      " ^ l)) lines; Buffer.add_char b '\n' in
   match d.Diag.reason with
   | Diag.No_match ->
-    say [ "Nothing matched the selector. Check for a typo, an element that has not"; "rendered yet (did the previous navigation/hydration finish?), or content inside"; "an iframe or shadow DOM (querySelector cannot reach those)." ]
+    say [ "Nothing matched the selector. Check for a typo, an element that has not"; "rendered yet (did the previous navigation/hydration finish?), or content of a"; "frame: name the frame first, \"iframe >> .button\" (one of another site stays closed)." ]
+  | Diag.Bad_selector _ ->
+    say [ "CSS, text=…, label=…, :has-text(\"…\"), nth=0, and a >> b for b inside a." ]
   | Diag.Hidden_display _ | Diag.Hidden_visibility _ | Diag.Hidden_opacity | Diag.Zero_size ->
     say [ "The element is in the DOM but not shown. A parent may be collapsed, a"; "show/expand interaction may not have happened, or it is mid-transition." ]
   | Diag.Disabled ->
@@ -211,8 +252,10 @@ let render_hint b ~c (d : Diag.t) =
     say [ "Elements that should have been removed are still present — a delete/clear did"; "not complete, or a re-render kept them." ]
   | Diag.Wrong_count _ ->
     say [ "The list rendered a different number of items than expected — check the data"; "source, filtering, or pagination." ]
-  | Diag.Text_mismatch _ ->
-    say [ "The element is correct; only its text differs. Compare the two lines above —"; "likely wrong data, formatting, or an off-by-one. The match is substring-contains." ]
+  | Diag.Text_mismatch _ when d.Diag.other <> None ->
+    say [ "Say which one is meant, by what it says or by where it is: li:has-text(\"…\"),"; ".cart li, or its number, li nth=1 (from 0; nth=-1 is the last)." ]
+  | Diag.Text_mismatch _ | Diag.Texts_mismatch _ ->
+    say [ "The element is correct; only its text differs. Compare the lines above —"; "likely wrong data, formatting, or an off-by-one." ]
   | Diag.Value_mismatch _ ->
     say [ "The input's value differs. The fill may not have applied, or a mask/formatter"; "transformed it. The match is exact." ]
   | Diag.Checked_mismatch _ ->
@@ -231,6 +274,7 @@ let render_hint b ~c (d : Diag.t) =
     say [ "The browser could not load the URL — the server may be down or unreachable,"; "the URL may be wrong, or a network error occurred." ]
   | Diag.Nav_timeout ->
     say [ "The page started loading but never fired 'load' — the server may be slow, or a"; "resource (script/stylesheet/XHR) hung. Check the server and the network." ]
+  | Diag.In_frame _ | Diag.Still_enabled | Diag.Moving | Diag.Out_of_view | Diag.Not_focused _ | Diag.Refused _ | Diag.Nothing_came _ | Diag.Style_mismatch _
   | Diag.Logged | Diag.Picture _ | Diag.Backend_error _ | Diag.Unknown _ -> ()
 
 (* the report of a failed test, under its name *)

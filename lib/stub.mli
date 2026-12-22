@@ -79,3 +79,10 @@ val clear : _ t -> unit
 
 (** Stop listening. A stub otherwise lives as long as the program. *)
 val close : _ t -> unit
+
+(**/**)
+
+(** Seconds to wait, then status, headers and body, or no answer. *)
+val parts : reply -> float * (int * (string * string) list * string) option
+
+val request : meth:string -> target:string -> headers:(string * string) list -> body:string -> request

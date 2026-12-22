@@ -31,7 +31,7 @@ let arguments ~headed ~profile =
   (* a container has no user namespaces for the sandbox; the pages are the project's own *)
   @ (if linux then [ "--no-sandbox"; "--disable-dev-shm-usage" ] else [])
   @ [ "--disable-gpu"; "--no-first-run"; "--no-default-browser-check"; "--disable-background-networking"; "--disable-extensions"; "--disable-sync";
-      "--disable-component-update"; "--disable-default-apps"; 
+      "--disable-component-update"; "--disable-default-apps"; "--lang=en-US"; "--accept-lang=en-US";
       (* The pages of a browser context share one process, whatever site they show: starting one is most of what a short test
          would wait for (see [Cdp_backend.Context]). Contexts never share. *)
       "--renderer-process-limit=1"; "--disable-site-isolation-trials";

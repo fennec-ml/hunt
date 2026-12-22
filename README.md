@@ -10,7 +10,7 @@ let%prop "decoding undoes encoding" = fun (s : string) -> decode (encode s) = s
 
 let%http "a login lasts" = fun () ->
   submit "/login" [ ("name", "ada"); ("password", "right") ] ~expect:[ redirect_to "/home" ];
-  get "/home" ~expect:[ status 200; body_contains "Hello, ada" ]
+  get "/home" ~expect:[ status 200; html_text "h1" "Hello, ada" ]
 
 let%browser "adding to the cart" = fun page ->
   page |> goto "/shop" |> click "text=Add to cart" |> expect_text ".cart .count" "1" |> ignore
@@ -83,19 +83,44 @@ of hunt ends up in what you ship.
 | `let%prop "…" = fun (x : t) -> cond` | Something true of every value. The types choose the generator; a failure shows the smallest value. |
 | `let%fixture x = …` | A value only tests use, dropped with them. |
 | `{@ocaml[ … ]}` in a doc comment | An example that is also a test. |
-| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON, WebSockets. `load` asks many times at once. |
+| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON, pages by selector, event streams, WebSockets. `client` is another user, `load` asks many times at once. |
 | `let%browser "…" = fun page -> …` | A real Chrome, no driver to install. Steps wait for what they need. |
-| `let%system "…" = fun sb -> …` | Whole programs, their files, ports and signals, in a folder that is cleaned up. |
+| `let%system "…" = fun sb -> …` | Whole programs, what they read and write, their ports and signals, in a folder that is cleaned up. |
 | `let%system_manual "…"` | The same, only with `--manual`. |
+
+Take the first kind that can see the mistake: an inline test takes
+microseconds, a request about a millisecond, a browser test about twenty.
+
+An HTTP test and a browser test name the elements of a page the same way: CSS, `text=Sign in`, `label=Email`,
+`li:has-text("Pears") button`, `li nth=-1`, and `.cart >> text=Remove` for one inside the other.
 
 Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
 moves, for an hour of retries in no time.
+
+## In the browser
+
+The mouse and the keyboard are the browser's own, so a page gets the events a person would cause. What else a project tends to
+write by hand is there:
+
+| | |
+|---|---|
+| `remembered "ada" login` | Log in once; every other test starts from the result. |
+| `another ~name:"bob" page` | A second user in the same test. |
+| `intercept "https://js.stripe.com/*" answer` | Answer a request yourself, or refuse it. A path alone is the app's. |
+| `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. |
+| `surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …` | Another visitor. |
+| `accept_dialogs`, `expect_dialog` | `confirm` and `prompt`. No dialog ever holds a test up. |
+| `opened_by (click "text=Receipt")`, `downloaded_by (click "text=Export")` | The new tab, the file. |
+| `expect_screenshot "home"` | A picture kept beside the test. |
+| `expect_no_errors` | Nothing was logged, thrown, or missing: scripts, styles, pictures. |
+
+Every test starts from the same place, whatever the machine is set to: light colours, pages asked for in English, a window of 1280 by 800.
 
 ## What to expect from it
 
 **It is fast.** Inline tests run by the hundred thousand a second, and a run that takes longer than a tenth of a second is shared
 among processes. Each test file gets its own instance of your program, and as many files run at once as the machine has room
-for, in all runners of a build together. A browser test of six steps takes 40 to 60 ms: tests take turns in warm browser
+for, in all runners of a build together. A browser test of six steps takes about 20 ms, a click a little over one: tests take turns in warm browser
 contexts, each in a new tab with nothing left of the one before.
 
 **Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
