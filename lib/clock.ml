@@ -22,8 +22,8 @@ let rec advance_to t target =
     t.now <- Float.max t.now due;
     t.sleepers <- rest;
     Eio.Promise.resolve wake ();
-    (* let it run, and perhaps sleep again before [target] *)
-    Eio.Fiber.yield ();
+    (* let it run, hand its result to others, and perhaps sleep again before [target] *)
+    for _ = 1 to 8 do Eio.Fiber.yield () done;
     advance_to t target
   | _ -> t.now <- Float.max t.now target
 
