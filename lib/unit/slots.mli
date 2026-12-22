@@ -21,3 +21,6 @@ val room : watch -> int
 (** Of the time since the last question that this process wanted a CPU, the part it had to wait for one. It says something of
     a process that computes; one that mostly waits for others is always kept waiting a little. *)
 val waiting : watch -> float
+
+(** Whether, since the last question, not one CPU was idle on average. *)
+val crowded : watch -> bool

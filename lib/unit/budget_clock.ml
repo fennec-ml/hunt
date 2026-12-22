@@ -16,6 +16,8 @@ let own_ms a b =
 
 let ms a b = float_of_int (b.wall - a.wall) /. 1e6
 
+let cpu_ms a b = float_of_int (b.cpu - a.cpu) /. 1e6
+
 let waited_share a b =
   let waited = b.waited - a.waited and ran = b.cpu - a.cpu in
   if waited <= 0 then 0. else float_of_int waited /. float_of_int (waited + ran)

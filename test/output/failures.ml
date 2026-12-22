@@ -8,7 +8,7 @@ let%test_unit "a diff" = Hunt.Unit.check_eq "page" ~expected:"<ul>\n<li>one\n<li
 let%test_unit "an assertion" = assert (ada.roles = [])
 let%prop "the smallest value that breaks it" = fun (l : int list) -> List.length l < 3
 let%golden "a golden that changed" = String.concat "\n" ada.roles [@@is {|editor|}]
-let%test "too slow [budget 1ms: it is a test of slowness]" = Hunt.Unit.check "time" (Unix.sleepf 0.01 = ()); true
+let%test "too slow [budget 1ms: it is a test of slowness]" = let t = Sys.time () in while Sys.time () -. t < 0.01 do () done; true
 
 let%system "a program that fails" = fun sb ->
   let _ = Hunt.System.spawn sb [ "sh"; "-c"; "echo opening the database; echo no such table" ] in

@@ -1,0 +1,9 @@
+(** What a test says when it fails; {!Hunt_unit} tells of each. *)
+
+exception Check_failed of string
+
+val fail : string -> 'a
+val check : string -> bool -> unit
+val check_eq : ?show:('a -> string) -> ?equal:('a -> 'a -> bool) -> string -> expected:'a -> got:'a -> unit
+val check_raises : string -> (exn -> bool) -> (unit -> 'a) -> unit
+val describe : exn -> string

@@ -95,7 +95,7 @@ moves, for an hour of retries in no time.
 
 **It is fast.** Inline tests run by the hundred thousand a second, and a run that takes longer than a tenth of a second is shared
 among processes. Each test file gets its own instance of your program, and as many files run at once as the machine has room
-for, in all runners of a build together. A browser test of six steps takes about 40 ms: tests take turns in warm browser
+for, in all runners of a build together. A browser test of six steps takes 40 to 60 ms: tests take turns in warm browser
 contexts, each in a new tab with nothing left of the one before.
 
 **Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
@@ -127,7 +127,10 @@ can do it for all: leave `(inline_tests)` out of the libraries and name them in 
 | after an edit in the library all others use | 22 s | 8 s | 3 s |
 
 Each test still runs in its library's folder; files it reads go into the runner's `(deps)`. A library may keep its
-`(inline_tests)` and is then left to its own runner. One with tests that no runner runs is named at the end of the run.
+`(inline_tests)` and is then left to its own runner. That is the place for tests that need a process to themselves: ones that
+call `Unix.fork`, which OCaml refuses once any test has started a domain, and those of a library that only exists as bytecode,
+which dune leaves out of a native runner without a word. A library with inline tests that no runner runs is named at the end
+of the run.
 
 ## Running
 

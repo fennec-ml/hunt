@@ -49,3 +49,4 @@ let idle_cpus w =
   else float_of_int (Lazy.force cpus * (idle' - idle)) /. float_of_int (all' - all)
 
 let room w = min (free ()) (int_of_float (idle_cpus w))
+let crowded w = long_enough w && idle_cpus w < 1.

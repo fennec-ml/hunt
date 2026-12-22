@@ -1,6 +1,3 @@
-/* How long this process's threads have waited, RUNNABLE, for a CPU — in nanoseconds: time other
-   processes took the CPUs, which a test's budget must not count. 0 where the system does not say.
-   Returns an OCaml int: 63 bits of nanoseconds is ~146 years. */
 #define _GNU_SOURCE
 #include <caml/mlvalues.h>
 #include <caml/alloc.h>
@@ -20,11 +17,12 @@
 #include <sys/resource.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
+#include <mach/processor_info.h>
 #endif
 
 extern char **environ;
 
-/* The rest of the runtime's system needs, here rather than via [Unix]: the runtime is linked into
+/* What the runtime needs of the system, here rather than via [Unix]: the runtime is linked into
    browser bundles (a library that keeps inline tests may ship to one), and the Unix module's initialisation (exception
    registration + its printer, which keeps all of Printf alive) is paid by every bundle that links
    it. Each has a JS twin (hunt_unit_stubs.js); a browser never runs a test. */
@@ -108,13 +106,18 @@ value hunt_cpu_ticks(value unit) {
   (void)unit;
   uint64_t idle = 0, all = 0;
 #if defined(__APPLE__)
+  /* for each CPU: host_statistics, which adds them up, repeats an old answer when asked often */
   static mach_port_t host;
-  host_cpu_load_info_data_t load;
-  mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
   if (host == 0) host = mach_host_self();
-  if (host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&load, &count) == KERN_SUCCESS) {
-    for (int i = 0; i < CPU_STATE_MAX; i++) all += load.cpu_ticks[i];
-    idle = load.cpu_ticks[CPU_STATE_IDLE];
+  natural_t cpus;
+  processor_info_array_t ticks;
+  mach_msg_type_number_t count;
+  if (host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpus, &ticks, &count) == KERN_SUCCESS) {
+    for (mach_msg_type_number_t i = 0; i < count; i++) {
+      all += (unsigned)ticks[i];
+      if (i % CPU_STATE_MAX == CPU_STATE_IDLE) idle += (unsigned)ticks[i];
+    }
+    vm_deallocate(mach_task_self(), (vm_address_t)ticks, count * sizeof *ticks);
   }
 #elif defined(__linux__)
   unsigned long long t[8] = {0}; /* user nice system idle iowait irq softirq steal */
@@ -205,6 +208,9 @@ value hunt_wait(value pid) {
   return Val_int(WIFSIGNALED(status) ? 256 + WTERMSIG(status) : WEXITSTATUS(status));
 }
 
+/* How long this process's threads have waited, RUNNABLE, for a CPU — in nanoseconds: time other
+   processes took the CPUs, which a test's budget must not count. 0 where the system does not say.
+   Returns an OCaml int: 63 bits of nanoseconds is ~146 years. */
 #if defined(__APPLE__)
 #include <libproc.h>
 #include <mach/mach_time.h>
