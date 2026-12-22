@@ -39,7 +39,8 @@ let run_group (w : Scenario.world) reporter ~together { app; members } =
       with (Failure _ | Unix.Unix_error _ | Sys_error _) as e ->
         let first = List.hd members in
         Reporter.section reporter ~together first.case.name (fun section ->
-            Reporter.case section ~tier:first.tier ~case:first.case ~ms:0. (Failed (Hunt_unit.describe e))))
+            let rest = match List.length members - 1 with 0 -> "" | n -> Printf.sprintf "\nso %d more of this file did not run" n in
+            Reporter.case section ~tier:first.tier ~case:first.case ~ms:0. (Failed (Hunt_unit.describe e ^ rest))))
 
 let warm (w : Scenario.world) scenarios =
   List.sort_uniq compare (List.map (fun (s : Scenario.t) -> s.tier) scenarios)
