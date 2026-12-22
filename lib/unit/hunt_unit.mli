@@ -21,10 +21,29 @@ val check_eq : ?show:('a -> string) -> ?equal:('a -> 'a -> bool) -> string -> ex
 (** [check_raises what expected f] fails unless [f ()] raises an exception [expected] accepts. *)
 val check_raises : string -> (exn -> bool) -> (unit -> 'a) -> unit
 
+(** The exception it raises, if any. A condition can compare it, and a failure shows what was raised instead:
+    {[ let%test "an empty list has no head" = raised (fun () -> List.hd []) = Some (Failure "hd") ]} *)
+val raised : (unit -> 'a) -> exn option
+
 (** Fail with this message. *)
 val fail : string -> 'a
 
+(** Leave this test out, here: [if not (Sys.file_exists "/usr/bin/git") then skip "needs git"]. The run says how many were
+    skipped, and why. Any kind of test can. *)
+val skip : string -> 'a
+
+(** {1 Around a test} *)
+
+(** [with_files [ ("app/config.json", "{}") ] (fun dir -> ...)] runs with a new folder that holds these files, and removes it
+    and all that was added. [with_files []] is an empty folder. *)
+val with_files : (string * string) list -> (string -> 'a) -> 'a
+
+(** What the function wrote to standard output, by whatever means, C code and other programs included. For the output of a
+    command: {[ let%golden "the usage" = printed (fun () -> Cli.usage ()) ]} *)
+val printed : (unit -> unit) -> string
+
 exception Check_failed of string
+exception Skipped of string
 
 (** Reading rendered text: {!Text.contains}, {!Text.count_of}, … *)
 include module type of Text
@@ -92,6 +111,5 @@ module Ppx : sig
   val test : case -> (unit -> bool) -> unit
   val test_unit : case -> (unit -> unit) -> unit
   val golden : case -> Source.span -> string option -> (unit -> string) -> unit
-  val leaf : Source.span -> bool -> bool
-  val compare : Source.span -> ('a -> 'b -> bool) -> 'a -> 'b -> bool
+  include module type of Watch
 end

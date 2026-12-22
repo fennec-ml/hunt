@@ -12,40 +12,16 @@ module Report = Report
 module Slots = Slots
 include Text
 include Check
+include Surroundings
 include Registry
 
 (* ── what the ppx generates ── *)
 
 module Ppx = struct
-  (* the leaf of the running test's condition that came out false *)
-  type miss = { span : Source.span; sides : (Obj.t * Obj.t) option }
-
-  let miss = ref None
-
-  let leaf span cond =
-    if not cond then miss := Some { span; sides = None };
-    cond
-
-  let compare span op a b =
-    let holds = op a b in
-    if not holds then miss := Some { span; sides = Some (Obj.repr a, Obj.repr b) };
-    holds
-
-  let explain file =
-    match !miss with
-    | None -> "false"
-    | Some { span; sides } -> (
-      let source = match Source.text ~file span with Some s -> s | None -> Printf.sprintf "line %d" (Source.line span) in
-      match sides with
-      | None -> if source = "false" then "false" else "false: " ^ source
-      | Some (a, b) when Show.is_string a && Show.is_string b && (String.contains (Obj.obj a) '\n' || String.contains (Obj.obj b) '\n') ->
-        Printf.sprintf "%s\n- left\n+ right\n%s" source (Diff.render ~expected:(Obj.obj a) ~got:(Obj.obj b) ())
-      | Some (a, b) -> Printf.sprintf "%s\nleft:  %s\nright: %s" source (Show.value a) (Show.value b))
+  include Watch
 
   let test case body =
-    add case (fun () ->
-        miss := None;
-        if not (body ()) then fail (explain case.file))
+    add case (fun () -> Result.iter_error fail (judge ~file:case.file body))
 
   let test_unit = add
   let golden case at expected body = add case (fun () -> Golden.inline ~file:case.file ~at ~expected (body ()))
@@ -84,9 +60,9 @@ let run_units ~library ~libraries ~promote (o : Cli.t) own =
   else if chosen = [] then None
   else if Runner.work ~libraries (Array.of_list chosen) then exit 0
   else begin
-    let passed, failed, changed, timings = Runner.run ~libraries o (Array.of_list chosen) in
+    let passed, failed, changed, skipped, timings = Runner.run ~libraries o (Array.of_list chosen) in
     let written = changed = 0 || Golden.write_corrections () in
-    Term.out ((if failed + changed > 0 then "\n" else "") ^ Runner.summary ~passed ~failed ~changed ~skipped:(List.length own - List.length chosen) timings);
+    Term.out ((if failed + changed > 0 then "\n" else "") ^ Runner.summary ~passed ~failed ~changed ~skipped ~unnamed:(List.length own - List.length chosen) timings);
     if libraries && List.compare_lengths chosen own = 0 then
       List.iter
         (fun dir -> Term.out (Printf.sprintf "  nobody runs the tests of %s: name it in this runner's (libraries), or give it (inline_tests)\n" dir))

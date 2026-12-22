@@ -90,7 +90,7 @@ let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance opt
   | () -> None
   | exception Step_failed -> failed Assertion
   | exception Scenario.Too_long s -> failed (Timed_out s)
-  | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+  | exception ((Eio.Cancel.Cancelled _ | Hunt_unit.Skipped _) as e) -> raise e
   | exception e -> failed (Errored (Scenario.explain e))
 
 let register ?app (case : Hunt_unit.case) body =
@@ -101,6 +101,7 @@ let register ?app (case : Hunt_unit.case) body =
       match tries w.options.retries with
       | None -> report Passed
       | Some failure -> report (Failed (Failure.render ~color:(Hunt_unit.Term.caps ()).color failure))
+      | exception Hunt_unit.Skipped why -> report (Skipped why)
       | exception (Chrome.No_browser m | Cdp.Protocol_error m) -> report (Failed m))
 
 let test ?app name body = register ?app (Hunt_unit.by_hand name) (fun page -> body page)

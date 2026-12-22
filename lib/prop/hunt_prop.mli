@@ -4,9 +4,18 @@
       let%prop "reversing twice changes nothing" = fun (l : int list) -> List.rev (List.rev l) = l
     ]}
 
-    The argument types choose generator and printer: [unit], [int], [bool], [char], [string], [float], [int32], [int64];
-    [list], [array], [option], [result] and tuples of those; and a type of yours, [M.t] through [M.gen] or [t] through [gen_t].
-    Up to four arguments. Lists and strings are mostly short, some long, a few a thousand elements.
+    The argument types choose the generator: [unit], [int], [bool], [char], [string], [bytes], [float], [int32], [int64];
+    [list], [array], [option], [result] and tuples of those; and a type of yours. One that this file defines comes from its
+    definition, every constructor and recursion included, unless there is a [gen_t] for it; one of another file from [M.gen].
+    Lists and strings are mostly short, some long, a few a thousand elements.
+
+    So a type of calls and a list of them test anything with a state, and a failure shows the shortest list that breaks it:
+    {[
+      type call = Push of int | Pop
+      let%prop "a stack behaves like a list" = fun (calls : call list) ->
+        let stack = Stack.create () in
+        List.fold_left (step stack) [] calls = List.of_seq (Stack.to_seq stack)
+    ]}
 
     For what a type cannot say, bring the generator:
     {[
@@ -18,7 +27,7 @@
 
     Built on QCheck, whose generators and printers these are. *)
 
-(** QCheck's generators, but for the sizes of [list], [array] and [string]: QCheck's run to 10,000 elements, where nearly all the
+(** QCheck's generators, but for the sizes of [list], [array], [string] and [bytes]: QCheck's run to 10,000 elements, where nearly all the
     time of such a property goes. These are mostly short, some long, one in twenty up to a thousand. [list_size] and its like
     take any size. *)
 module Gen : sig
@@ -27,6 +36,7 @@ module Gen : sig
   val list : 'a t -> 'a list t
   val array : 'a t -> 'a array t
   val string : string t
+  val bytes : bytes t
 end
 
 module Print = QCheck2.Print
@@ -45,8 +55,5 @@ val assume : bool -> unit
 (**/**)
 
 (* what let%prop expands to *)
-val check : name:string -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> unit
-val check_named : name:string -> QCheck2.Test.t -> unit
-val uncurry2 : ('a -> 'b -> 'c) -> 'a * 'b -> 'c
-val uncurry3 : ('a -> 'b -> 'c -> 'd) -> 'a * 'b * 'c -> 'd
-val uncurry4 : ('a -> 'b -> 'c -> 'd -> 'e) -> 'a * 'b * 'c * 'd -> 'e
+val check : name:string -> file:string -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> unit
+val check_named : name:string -> file:string -> QCheck2.Test.t -> unit

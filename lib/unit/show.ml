@@ -38,42 +38,123 @@ let string s =
   Buffer.add_char b '"';
   Buffer.contents b
 
-let value v =
+(* ── what the source says about a value ── *)
+
+type shape =
+  | Any
+  | Bool
+  | Char
+  | Unit
+  | Option of shape
+  | Result of shape * shape
+  | List of shape
+  | Tuple of shape list
+  | Constructor of string * shape list
+  | Variants of (string * shape option) list
+  | Sum of (string * shape list) list
+  | Record of (string * shape) list
+  | Same of shape ref
+
+(* an exception, or any other constructor of an extensible type: a block that names itself *)
+let extension_name v =
+  if Obj.is_int v || Obj.tag v <> Obj.object_tag || Obj.size v <> 2 then None
+  else
+    let name = Obj.field v 0 in
+    if Obj.is_block name && Obj.tag name = Obj.string_tag then Some (Obj.obj name : string) else None
+
+let plain_block v = Obj.is_block v && Obj.tag v < Obj.no_scan_tag && Obj.tag v <> Obj.object_tag && Obj.tag v <> Obj.closure_tag && Obj.tag v <> Obj.lazy_tag
+
+(* as the compiler numbers `Name *)
+let variant_name v l =
+  let hash name =
+    let h = String.fold_left (fun h c -> ((223 * h) + Char.code c) land 0x7FFFFFFF) 0 name in
+    if h > 0x3FFFFFFF then h - 0x80000000 else h
+  in
+  if Obj.is_int v then List.find_opt (fun (name, _) -> hash name = Obj.obj v) l else None
+
+let shaped shape v =
   let b = Buffer.create 64 and nodes = ref 0 in
   let add = Buffer.add_string b in
-  let rec go depth v =
+  (* [part]: an argument, which wants parentheses if it has an argument itself *)
+  let rec go ?(part = false) depth shape v =
     incr nodes;
     if !nodes > max_nodes || depth > max_depth then add "..."
-    else if Obj.is_int v then add (string_of_int (Obj.obj v))
+    else
+      match shape with
+      | Bool when Obj.is_int v -> add (if Obj.obj v then "true" else "false")
+      | Char when Obj.is_int v -> add (Printf.sprintf "%C" (Obj.obj v : char))
+      | Unit when Obj.is_int v -> add "()"
+      | Option _ when Obj.is_int v -> add "None"
+      | Option s when plain_block v && Obj.size v = 1 -> applied ~part depth "Some" [ s ] v
+      | Result (ok, error) when plain_block v && Obj.size v = 1 -> if Obj.tag v = 0 then applied ~part depth "Ok" [ ok ] v else applied ~part depth "Error" [ error ] v
+      | List s when Obj.is_int v || is_list v -> sequence depth "[" "]" (elements v []) (fun _ -> s)
+      | Tuple shapes when plain_block v && Obj.size v = List.length shapes -> tuple depth shapes v
+      | Constructor (name, []) when Obj.is_int v -> add name
+      | Constructor (name, (_ :: _ as args)) when plain_block v && extension_name (Obj.field v 0) = None ->
+        if Obj.size v = List.length args then applied ~part depth name args v
+        else if Obj.size v = 1 then applied ~part depth name [ Tuple args ] v
+        else applied ~part depth name (List.init (Obj.size v) (fun _ -> Any)) v
+      | Variants l when Obj.is_int v && variant_name v l <> None -> add ("`" ^ fst (Option.get (variant_name v l)))
+      | Variants l when plain_block v && Obj.tag v = 0 && Obj.size v = 2 && variant_name (Obj.field v 0) l <> None ->
+        let name, s = Option.get (variant_name (Obj.field v 0) l) in
+        application ~part ("`" ^ name) (fun () -> go ~part:true (depth + 1) (Option.value s ~default:Any) (Obj.field v 1))
+      | Same s -> decr nodes; go ~part depth !s v
+      | Record fields when Obj.is_block v && Obj.size v = List.length fields && (plain_block v || Obj.tag v = Obj.double_array_tag) -> record depth fields v
+      | Sum l -> (
+        let of_kind constant = List.filter (fun (_, args) -> (args = []) = constant) l in
+        match if Obj.is_int v && Obj.obj v >= 0 then List.nth_opt (of_kind true) (Obj.obj v) else if plain_block v then List.nth_opt (of_kind false) (Obj.tag v) else None with
+        | Some (name, []) -> add name
+        | Some (name, [ Record fields ]) when Obj.size v = List.length fields ->
+          application ~part name (fun () -> record depth fields v)
+        | Some (name, args) when Obj.size v = List.length args -> applied ~part depth name args v
+        | _ -> any ~part depth v)
+      | _ -> any ~part depth v
+  and any ~part depth v =
+    if Obj.is_int v then add (string_of_int (Obj.obj v))
     else
       let tag = Obj.tag v in
       if tag = Obj.string_tag then add (string (Obj.obj v))
       else if tag = Obj.double_tag then add (float (Obj.obj v))
       else if tag = Obj.double_array_tag then
-        sequence depth "[|" "|]" (List.map Obj.repr (Array.to_list (Obj.obj v : float array)))
+        sequence depth "[|" "|]" (List.map Obj.repr (Array.to_list (Obj.obj v : float array))) (fun _ -> Any)
       else if tag = Obj.custom_tag then custom v
-      else if tag = Obj.forward_tag then go depth (Obj.field v 0)
+      else if tag = Obj.forward_tag then go depth Any (Obj.field v 0)
       else if tag = Obj.lazy_tag then add "<lazy>"
       else if tag = Obj.closure_tag || tag = Obj.infix_tag then add "<fun>"
-      else if tag = Obj.object_tag then add "<object>"
+      else if tag = Obj.object_tag then add (Option.value (extension_name v) ~default:"<object>")
       else if tag >= Obj.no_scan_tag then add "<abstract>"
-      else if is_list v then sequence depth "[" "]" (elements v [])
-      else begin
-        if tag > 0 then add (Printf.sprintf "#%d" tag);
-        sequence ~sep:", " depth "(" ")" (List.init (Obj.size v) (Obj.field v))
-      end
+      else if is_list v then sequence depth "[" "]" (elements v []) (fun _ -> Any)
+      else
+        match if tag = 0 && Obj.size v > 1 then extension_name (Obj.field v 0) else None with
+        | Some name ->
+          application ~part name (fun () ->
+              if Obj.size v = 2 then go ~part:true (depth + 1) Any (Obj.field v 1)
+              else sequence ~sep:", " depth "(" ")" (List.init (Obj.size v - 1) (fun i -> Obj.field v (i + 1))) (fun _ -> Any))
+        | None ->
+          if tag > 0 then add (Printf.sprintf "#%d" tag);
+          sequence ~sep:", " depth "(" ")" (fields v) (fun _ -> Any)
+  and record depth fields v =
+    let field i = if Obj.tag v = Obj.double_array_tag then Obj.repr (Obj.double_field v i) else Obj.field v i in
+    add "{ ";
+    List.iteri (fun i (name, s) -> if i > 0 then add "; "; add name; add " = "; go (depth + 1) s (field i)) fields;
+    add " }"
+  and fields v = List.init (Obj.size v) (Obj.field v)
+  and tuple depth shapes v = sequence ~sep:", " depth "(" ")" (fields v) (List.nth shapes)
+  and application ~part name argument = if part then add "("; add name; add " "; argument (); if part then add ")"
+  and applied ~part depth name shapes v =
+    application ~part name (fun () -> match shapes with [ s ] -> go ~part:true (depth + 1) s (Obj.field v 0) | _ -> tuple depth shapes v)
   and elements v acc = if Obj.is_int v then List.rev acc else elements (Obj.field v 1) (Obj.field v 0 :: acc)
-  and sequence ?(sep = "; ") depth opening closing items =
+  and sequence ?(sep = "; ") depth opening closing items shape =
     add opening;
-    let rec each first = function
+    let rec each i = function
       | [] -> ()
-      | _ when !nodes > max_nodes -> add (if first then "..." else sep ^ "...")
+      | _ when !nodes > max_nodes -> add (if i = 0 then "..." else sep ^ "...")
       | x :: rest ->
-        if not first then add sep;
-        go (depth + 1) x;
-        each false rest
+        if i > 0 then add sep;
+        go (depth + 1) (shape i) x;
+        each (i + 1) rest
     in
-    each true items;
+    each 0 items;
     add closing
   and custom v =
     match Sys_stubs.custom_id v with
@@ -82,8 +163,14 @@ let value v =
     | "_n" -> add (Nativeint.to_string (Obj.obj v) ^ "n")
     | _ -> add "<custom>"
   in
-  go 0 (Obj.repr v);
+  go 0 shape (Obj.repr v);
   Buffer.contents b
+
+let value v = shaped Any v
+
+let is_function v =
+  let v = Obj.repr v in
+  Obj.is_block v && (Obj.tag v = Obj.closure_tag || Obj.tag v = Obj.infix_tag)
 
 let is_string v =
   let v = Obj.repr v in

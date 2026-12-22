@@ -6,7 +6,8 @@ type t = {
   started : float;
   mutable passed : int;
   mutable failed : (string * string) list; (* name, how to run it again *)
-  mutable skipped : int;
+  mutable manual : int;
+  mutable skipped : string list; (* why *)
   mutable running : string list;
   mutable drawn : bool;
 }
@@ -15,7 +16,7 @@ type t = {
 type section = { r : t; kept : Buffer.t option }
 
 let create ?(emit = Term.out) () =
-  { emit; started = Unix.gettimeofday (); passed = 0; failed = []; skipped = 0; running = []; drawn = false }
+  { emit; started = Unix.gettimeofday (); passed = 0; failed = []; manual = 0; skipped = []; running = []; drawn = false }
 
 let clip n s = if String.length s <= n then s else String.sub s 0 (max 0 (n - 3)) ^ "..."
 
@@ -71,15 +72,17 @@ let case s ~tier ?grep ~(case : Hunt_unit.case) ~ms outcome =
   | Passed ->
     s.r.passed <- s.r.passed + 1;
     print s (Term.verdict_line ~ok:true case.name ms)
-  | Skipped _ -> ()
+  | Skipped why ->
+    s.r.skipped <- why :: s.r.skipped;
+    print s (Printf.sprintf "  %s  %s %s\n" (Term.paint Dim (Term.glyph ~unicode:"○" ~ascii:"skip")) case.name (Term.paint Dim ("(" ^ why ^ ")")))
   | Failed detail ->
     s.r.failed <- (case.name, rerun grep) :: s.r.failed;
     print s (Term.verdict_line ~ok:false ~at case.name ms ^ Term.indent detail)
 
-let skip r cases =
+let manual r cases =
   List.iter
     (fun (tier, (c : Hunt_unit.case)) ->
-      r.skipped <- r.skipped + 1;
+      r.manual <- r.manual + 1;
       Report.add { tier; name = c.name; file = c.file; line = c.line; ms = 0.; outcome = Skipped "manual" })
     cases
 
@@ -88,7 +91,11 @@ let failed r = r.failed <> []
 let finish r =
   let seconds = Unix.gettimeofday () -. r.started in
   let took = if seconds < 1. then Printf.sprintf "%.0f ms" (seconds *. 1000.) else Printf.sprintf "%.1f s" seconds in
-  let skipped = if r.skipped = 0 then "" else Term.paint Dim (Printf.sprintf " · %d manual, not run (--manual)" r.skipped) in
+  let skipped =
+    (if r.skipped = [] then [] else [ Report.skips (List.rev r.skipped) ])
+    @ if r.manual = 0 then [] else [ Printf.sprintf "%d manual, not run (--manual)" r.manual ]
+  in
+  let skipped = String.concat "" (List.map (fun n -> Term.paint Dim (" · " ^ n)) skipped) in
   match List.rev r.failed with
   | [] -> commit r (Printf.sprintf "\n  %s%s\n" (Term.paint Green (Printf.sprintf "%d passed in %s" r.passed took)) skipped)
   | failed ->

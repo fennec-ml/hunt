@@ -12,3 +12,5 @@ val record : t -> expression
 
 (** A location as a [Hunt_unit.Source.span]. *)
 val span : location -> expression
+
+val span_text : location -> string

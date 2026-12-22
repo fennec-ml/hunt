@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -47,6 +48,30 @@ value hunt_cpu_ns(value unit) {
 value hunt_isatty_stdout(value unit) {
   (void)unit;
   return Val_bool(isatty(1));
+}
+
+/* standard output into this file, until restored -> what it was */
+value hunt_divert_stdout(value path) {
+  int before = fcntl(1, F_DUPFD_CLOEXEC, 10);
+  int fd = open(String_val(path), O_WRONLY | O_TRUNC | O_CLOEXEC);
+  if (fd >= 0) {
+    dup2(fd, 1);
+    close(fd);
+  }
+  return Val_int(before);
+}
+
+value hunt_restore_stdout(value before) {
+  if (Int_val(before) >= 0) {
+    dup2(Int_val(before), 1);
+    close(Int_val(before));
+  }
+  return Val_unit;
+}
+
+value hunt_is_link(value path) {
+  struct stat s;
+  return Val_bool(lstat(String_val(path), &s) == 0 && S_ISLNK(s.st_mode));
 }
 
 value hunt_getpid(value unit) {

@@ -249,6 +249,7 @@ let judged f =
   let outcome = match f () with
     | () -> Hunt_unit.Report.Passed
     | exception (Eio.Cancel.Cancelled _ as e) -> raise e
+    | exception Hunt_unit.Skipped why -> Skipped why
     | exception e -> Failed (Scenario.explain e)
   in
   (outcome, (Unix.gettimeofday () -. started) *. 1000.)

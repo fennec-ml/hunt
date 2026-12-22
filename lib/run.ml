@@ -103,7 +103,7 @@ let run_scenarios ~library (options : Cli.t) =
     let reporter = Reporter.create () in
     Ambient.run (fun env ->
         Eio.Switch.run (fun sw ->
-            Reporter.skip reporter (List.map (fun (s : Scenario.t) -> (s.tier, s.case)) manual);
+            Reporter.manual reporter (List.map (fun (s : Scenario.t) -> (s.tier, s.case)) manual);
             run_all { Scenario.env; sw; options } reporter ~app chosen));
     Reporter.finish reporter;
     Hunt_unit.Report.write ~runner:(Option.value library ~default:(Filename.remove_extension (Filename.basename Sys.executable_name)));

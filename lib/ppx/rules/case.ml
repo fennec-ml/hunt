@@ -27,7 +27,9 @@ let record { name; loc; _ } =
       line = [%e eint ~loc start.pos_lnum];
       budget = [%e efloat ~loc (Printf.sprintf "%F" budget)] }]
 
-let span (loc : location) =
+let span_text (loc : location) =
   let col (p : position) = p.pos_cnum - p.pos_bol in
   let a = loc.loc_start and b = loc.loc_end in
-  estring ~loc (Printf.sprintf "%d:%d-%d:%d" a.pos_lnum (col a) b.pos_lnum (col b))
+  Printf.sprintf "%d:%d-%d:%d" a.pos_lnum (col a) b.pos_lnum (col b)
+
+let span loc = estring ~loc (span_text loc)

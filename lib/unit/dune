@@ -22,5 +22,6 @@
   runner
   workers
   strays
+  surroundings
   budget_clock
   sys_stubs))

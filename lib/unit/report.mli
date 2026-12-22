@@ -13,5 +13,8 @@ val add : case -> unit
 (** Write what was kept, named after the runner. *)
 val write : runner:string -> unit
 
+(** How many tests were skipped, and why, in a few words. *)
+val skips : string list -> string
+
 val junit : case list -> string
 val jsonl : case list -> string

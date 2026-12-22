@@ -11,6 +11,9 @@ external setenv : string -> string -> unit = "hunt_setenv"
 external lock_open : string -> int = "hunt_lock_open"
 external lock_close : int -> unit = "hunt_lock_close"
 external lock : int -> int -> int -> unit = "hunt_lock"
+external divert_stdout : string -> int = "hunt_divert_stdout"
+external restore_stdout : int -> unit = "hunt_restore_stdout"
+external is_link : string -> bool = "hunt_is_link"
 external custom_id : Obj.t -> string = "hunt_custom_id"
 
 (* slots and workers *)

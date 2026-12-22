@@ -68,6 +68,10 @@ let jsonl cases =
            (if detail = "" then "" else ",\"detail\":" ^ json_string detail))
        cases)
 
+let skips reasons =
+  let times why = match List.length (List.filter (String.equal why) reasons) with 1 -> why | n -> Printf.sprintf "%s (%d)" why n in
+  Printf.sprintf "%d skipped: %s" (List.length reasons) (String.concat ", " (List.map times (List.sort_uniq compare reasons)))
+
 let write ~runner =
   match Lazy.force folder, List.rev !cases with
   | None, _ | _, [] -> ()

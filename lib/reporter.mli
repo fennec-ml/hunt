@@ -22,8 +22,8 @@ val note : section -> string -> unit
     not its own name. *)
 val case : section -> tier:string -> ?grep:string -> case:Hunt_unit.case -> ms:float -> Hunt_unit.Report.outcome -> unit
 
-(** Tests left out, by tier. *)
-val skip : t -> (string * Hunt_unit.case) list -> unit
+(** Tests left out because they run only when asked for, by tier. *)
+val manual : t -> (string * Hunt_unit.case) list -> unit
 
 val failed : t -> bool
 

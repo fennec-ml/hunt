@@ -19,6 +19,12 @@ let check_raises what expected f =
   | exception e when expected e -> ()
   | exception e -> fail (Printf.sprintf "%s: raised %s" what (Printexc.to_string e))
 
+let raised f = match f () with _ -> None | exception e -> Some e
+
+exception Skipped of string
+
+let skip why = raise (Skipped why)
+
 let describe = function
   | Check_failed m | Failure m -> m
   | Golden.Mismatch { expected; got; how } -> Golden.explain ~expected ~got ~how

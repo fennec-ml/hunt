@@ -4,9 +4,47 @@
      right: 3
   FAIL  the part of && that is false (_ms) (test/output/failures.ml:5)
      false: List.mem "admin" ada.roles
-  FAIL  a side that raises (_ms) (test/output/failures.ml:6)
+       ada.roles = ["author"]
+  FAIL  what the arguments of a call were (_ms) (test/output/failures.ml:9)
+     false: String.starts_with ~prefix:"dune" title
+       title = "Dune beds"
+  FAIL  a constructor (_ms) (test/output/failures.ml:10)
+     find 1 = Some Active
+     left:  Some (Gone "yesterday")
+     right: Some Active
+  FAIL  a function with its type (_ms) (test/output/failures.ml:12)
+     state 0 = state 1
+     left:  Gone "early"
+     right: Active
+  FAIL  a value defined here (_ms) (test/output/failures.ml:13)
+     ada = { ada with roles = [] }
+     left:  { name = "ada"; roles = ["author"] }
+     right: { name = "ada"; roles = [] }
+  FAIL  a result (_ms) (test/output/failures.ml:14)
+     (if ada.roles = [] then Ok 1 else Error "no roles") = Ok 1
+     left:  Error "no roles"
+     right: Ok 1
+  FAIL  the element that breaks it (_ms) (test/output/failures.ml:15)
+     for ("0x10", 10)
+     int_of_string text = n
+     left:  16
+     right: 10
+  FAIL  neither (_ms) (test/output/failures.ml:16)
+     String.length ada.name > 9
+     left:  3
+     right: 9
+     false: List.mem "admin" ada.roles
+       ada.roles = ["author"]
+  FAIL  not (_ms) (test/output/failures.ml:17)
+     false: not (List.mem "author" ada.roles)
+       ada.roles = ["author"]
+  FAIL  the wrong exception (_ms) (test/output/failures.ml:18)
+     Hunt.Unit.raised (fun () -> List.assoc 1 []) = Some (Failure "hd")
+     left:  Some Not_found
+     right: Some (Failure "hd")
+  FAIL  a side that raises (_ms) (test/output/failures.ml:20)
      Not_found
-  FAIL  a diff (_ms) (test/output/failures.ml:7)
+  FAIL  a diff (_ms) (test/output/failures.ml:21)
      page
      - expected
      + got
@@ -15,37 +53,50 @@
      - <li>two
      + <li>2
        </ul>
-  FAIL  an assertion (_ms) (test/output/failures.ml:8)
-     File "test/output/failures.ml", line 8, characters 31-37: Assertion failed
-  FAIL  the smallest value that breaks it (_ms) (test/output/failures.ml:9)
+  FAIL  an assertion (_ms) (test/output/failures.ml:22)
+     File "test/output/failures.ml", line 22, characters 31-37: Assertion failed
+  FAIL  the smallest value that breaks it (_ms) (test/output/failures.ml:23)
      false for
      [0; 0; 0]
      (made smaller in _ steps)
-  FAIL  a golden that changed (_ms) (test/output/failures.ml:10)
+     List.length l < 3
+     left:  3
+     right: 3
+  FAIL  the calls that break it (_ms) (test/output/failures.ml:25)
+     false for
+     [Clear; Add { key = ""; weight = 0.0 }]
+     (made smaller in _ steps)
+     false: not (List.mem Clear ops)
+       ops = [Clear; Add { key = ""; weight = 0.0 }]
+     List.length ops < 2
+     left:  2
+     right: 2
+  FAIL  a golden that changed (_ms) (test/output/failures.ml:26)
      expected: "editor"
      got:      "author"
      accept: HUNT_UPDATE=1
-  FAIL  too slow [budget _ms: it is a test of slowness] (_ms) (test/output/failures.ml:11)
+  FAIL  too slow [budget _ms: it is a test of slowness] (_ms) (test/output/failures.ml:27)
      over its time budget: _ms > _ms, twice. Make it fast, or give it its own with a reason: "... [budget <n>ms: <why>]"
 
-  7 of 8 tests failed, 1 golden to accept in _ms · slowest _
-  FAIL  a program that fails (_ms) (test/output/failures.ml:13)
+  17 of 18 tests failed, 1 golden to accept in _ms · 1 skipped: needs a printer · slowest _
+  FAIL  a program that fails (_ms) (test/output/failures.ml:29)
      wait_until's condition: not within 0.2 s
      output of sh -c echo opening the database; echo no such table:
      opening the database
      no such table
-  FAIL  a command that fails (_ms) (test/output/failures.ml:17)
+  FAIL  a command that fails (_ms) (test/output/failures.ml:33)
      sh -c echo no such file; exit 2: exit code 2
      output of sh -c echo no such file; exit 2:
      no such file
 
 no app
-  FAIL  no app (_ms) (test/output/failures.ml:18)
+  FAIL  no app (_ms) (test/output/failures.ml:34)
      no app to send / to. Name one with Hunt.app (Hunt.App.command ...), or set HUNT_URL
-  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:20)
-     the condition at test/output/failures.ml:21: not within 0.05 s
+  skip  elsewhere (needs Linux)
+  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:37)
+     the condition at test/output/failures.ml:38: not within 0.05 s
 
-  4 of 4 failed in _ms
+  4 of 4 failed in _ms · 1 skipped: needs Linux
   FAIL  a program that fails
      failures.exe --grep 'a program that fails'
   FAIL  a command that fails

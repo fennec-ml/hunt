@@ -134,12 +134,13 @@ let register ~manual case body =
         Reporter.case section ~tier ~case ~ms:((Unix.gettimeofday () -. started) *. 1000.) Passed
       | exception e ->
         let ms = (Unix.gettimeofday () -. started) *. 1000. in
-        let keep = Hunt_unit.Env.on "HUNT_KEEP_FAILED" in
+        let skipped = match e with Hunt_unit.Skipped why -> Some why | _ -> None in
+        let keep = skipped = None && Hunt_unit.Env.on "HUNT_KEEP_FAILED" in
         let why = match e with Timeout m -> m | e -> Scenario.explain e in
         let detail = why ^ evidence sb ^ if keep then "\nkept: " ^ sb.dir else "" in
         finish ~keep;
         (match e with Eio.Cancel.Cancelled _ -> raise e | _ -> ());
-        Reporter.case section ~tier ~case ~ms (Failed detail))
+        Reporter.case section ~tier ~case ~ms (match skipped with Some why -> Skipped why | None -> Failed detail))
 
 let test ?(manual = false) name body = register ~manual (Hunt_unit.by_hand name) body
 

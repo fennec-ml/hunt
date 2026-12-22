@@ -6,4 +6,9 @@ val fail : string -> 'a
 val check : string -> bool -> unit
 val check_eq : ?show:('a -> string) -> ?equal:('a -> 'a -> bool) -> string -> expected:'a -> got:'a -> unit
 val check_raises : string -> (exn -> bool) -> (unit -> 'a) -> unit
+val raised : (unit -> 'a) -> exn option
+
+exception Skipped of string
+
+val skip : string -> 'a
 val describe : exn -> string

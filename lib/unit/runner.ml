@@ -9,7 +9,7 @@ let attempt body = match body () with () -> Ok () | exception e -> Error e
 
 let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s")
 
-type outcome = Passed | Failed of string | Changed of string
+type outcome = Passed | Failed of string | Changed of string | Skipped of string
 
 (* The tests of the files [next] hands out, each measured, and what came of them to [record]: at once, or for one over its
    budget after the others, when it has had a second run on its own. *)
@@ -18,6 +18,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
   let judge e result ms =
     match result with
     | Error (Golden.Mismatch _ as m) -> Changed (Check.describe m)
+    | Error (Check.Skipped why) -> Skipped why
     | Error m -> Failed (Check.describe m)
     | Ok () when ms > budget_of e ->
       Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms (budget_of e))
@@ -115,7 +116,7 @@ let work ~libraries entries =
         List.iter (fun c -> report (Corrected c)) (Golden.corrected ()))
 
 let run ~libraries (o : Cli.t) entries =
-  let passed = ref 0 and failed = ref 0 and changed = ref 0 and timings = ref [] in
+  let passed = ref 0 and failed = ref 0 and changed = ref 0 and skipped = ref [] and timings = ref [] in
   let print e outcome ms =
     let c = e.case in
     timings := (ms, c.name) :: !timings;
@@ -128,6 +129,10 @@ let run ~libraries (o : Cli.t) entries =
     match outcome with
     | Failed detail -> bad failed detail
     | Changed detail -> bad changed detail
+    | Skipped why ->
+      skipped := why :: !skipped;
+      report (Skipped why);
+      if o.verbose then Term.out (Printf.sprintf "  skip  %s: %s\n" c.name why)
     | Passed ->
       incr passed;
       report Passed;
@@ -141,7 +146,7 @@ let run ~libraries (o : Cli.t) entries =
   let failure = ref false in
   let record at outcome ms =
     results.(at) <- Some (outcome, ms);
-    if outcome <> Passed then failure := true;
+    (match outcome with Failed _ | Changed _ -> failure := true | Passed | Skipped _ -> ());
     (* alone it is said at once; in company, in order at the end *)
     !team = None && (show at; outcome <> Passed || o.verbose)
   in
@@ -157,9 +162,9 @@ let run ~libraries (o : Cli.t) entries =
           results;
       Array.iteri (fun at _ -> show at) entries)
     !team;
-  (!passed, !failed, !changed, !timings)
+  (!passed, !failed, !changed, List.rev !skipped, !timings)
 
-let summary ~passed ~failed ~changed ~skipped timings =
+let summary ~passed ~failed ~changed ~skipped ~unnamed timings =
   let total = List.fold_left (fun a (ms, _) -> a +. ms) 0. timings in
   let slowest =
     List.sort (fun (a, _) (b, _) -> compare (b : float) a) timings |> List.filteri (fun i (ms, _) -> i < 3 && ms >= 1.)
@@ -175,7 +180,8 @@ let summary ~passed ~failed ~changed ~skipped timings =
          ^ Printf.sprintf " in %.1f ms" total)
   in
   let notes =
-    (if skipped > 0 then [ Printf.sprintf "%d skipped" skipped ] else [])
+    (if skipped = [] then [] else [ Report.skips skipped ])
+    @ (if unnamed > 0 then [ Printf.sprintf "%d not asked for" unnamed ] else [])
     @ if slowest = [] then [] else [ "slowest " ^ String.concat ", " (List.map (fun (ms, n) -> Printf.sprintf "%s %.1fms" n ms) slowest) ]
   in
   Printf.sprintf "  %s%s\n" head (String.concat "" (List.map (fun n -> Term.paint Dim (" · " ^ n)) notes))

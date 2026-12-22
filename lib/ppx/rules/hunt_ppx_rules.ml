@@ -93,4 +93,4 @@ let is_test item =
   | _ -> false
 
 let register ?check name =
-  Driver.register_transformation name ~rules ~impl:doctests ?preprocess_impl:(Option.map (fun check str -> check str; str) check)
+  Driver.register_transformation name ~rules ~impl:doctests ~preprocess_impl:(fun str -> Option.iter (fun check -> check str) check; Declared.remember str; str)

@@ -8,6 +8,7 @@ module Gen = struct
   let list g = list_size size g
   let array g = array_size size g
   let string = string_size size
+  let bytes = bytes_size size
 end
 
 module Env = Hunt_unit.Env
@@ -29,7 +30,13 @@ let again () = match Lazy.force seed with 0 -> "" | s -> Printf.sprintf "\nseed:
 (* what a reader needs of QCheck's report: the smallest input, and what became of it *)
 let explain ~shrinks ~input rest = Printf.sprintf "false for\n%s%s%s%s" input (if shrinks > 0 then Printf.sprintf "\n(made smaller in %d steps)" shrinks else "") rest (again ())
 
-let run cell =
+(* what became of the smallest value, asked once more *)
+let reason ~file cell x =
+  match Hunt_unit.Ppx.judge ~file (fun () -> QCheck2.Test.get_law cell x) with
+  | Ok () | (exception _) -> []
+  | Error why -> [ why ]
+
+let run ~file cell =
   let result = QCheck2.Test.check_cell ~rand:(Random.State.make [| Lazy.force seed |]) cell in
   let input (c : _ QCheck2.TestResult.counter_ex) =
     match QCheck2.Test.get_print_opt cell with Some print -> print c.instance | None -> "(an input without a printer: pass ~print)"
@@ -37,7 +44,7 @@ let run cell =
   match QCheck2.TestResult.get_state result with
   | Success -> ()
   | Failed { instances = c :: _ } ->
-    let said = List.filter (( <> ) "") c.msg_l in
+    let said = match List.filter (( <> ) "") c.msg_l with [] -> reason ~file cell c.instance | said -> said in
     Hunt_unit.fail (explain ~shrinks:c.shrink_steps ~input:(input c) (match said with [] -> "" | l -> "\n" ^ String.concat "\n" l))
   | Failed { instances = [] } -> Hunt_unit.fail "false"
   | Failed_other { msg } -> Hunt_unit.fail msg
@@ -45,13 +52,9 @@ let run cell =
     let trace = String.trim backtrace in
     Hunt_unit.fail (explain ~shrinks:c.shrink_steps ~input:(input c) ("\nraised " ^ Hunt_unit.describe exn ^ if trace = "" then "" else "\n" ^ trace))
 
-let check ~name ?print gen holds =
-  run (QCheck2.Test.make_cell ~name ~count:(Lazy.force cases) ?print gen holds)
+let check ~name ~file ?print gen holds =
+  run ~file (QCheck2.Test.make_cell ~name ~count:(Lazy.force cases) ?print gen holds)
 
-let check_named ~name (QCheck2.Test.Test cell) =
+let check_named ~name ~file (QCheck2.Test.Test cell) =
   QCheck2.Test.set_name cell name;
-  run cell
-
-let uncurry2 f (a, b) = f a b
-let uncurry3 f (a, b, c) = f a b c
-let uncurry4 f (a, b, c, d) = f a b c d
+  run ~file cell
