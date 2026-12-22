@@ -38,7 +38,18 @@ let wait ~timeout ~what cond =
   in
   go 0.002
 
-let wait_until ?(timeout = 10.) cond = wait ~timeout ~what:(fun () -> "wait_until's condition") cond
+(* The line that called this module. None if that was a test's last expression: it left no trace, and what comes next is ours. *)
+let caller () =
+  let within prefix slot = match Printexc.Slot.name slot with Some name -> String.starts_with ~prefix name | None -> true in
+  let slots = Option.fold ~none:[] ~some:Array.to_list (Printexc.backtrace_slots (Printexc.get_callstack 10)) in
+  match List.find_opt (fun slot -> not (within "Hunt__System." slot)) slots with
+  | Some slot when not (within "Hunt" slot) ->
+    Option.map (fun (l : Printexc.location) -> Printf.sprintf "%s:%d" l.filename l.line_number) (Printexc.Slot.location slot)
+  | _ -> None
+
+let wait_until ?(timeout = 10.) cond =
+  let from = caller () in
+  wait ~timeout ~what:(fun () -> match from with Some at -> "the condition at " ^ at | None -> "wait_until's condition") cond
 let port_open = Ambient.port_open
 let wait_port ?(timeout = 10.) port = wait ~timeout ~what:(fun () -> Printf.sprintf "something listening on port %d" port) (fun () -> port_open port)
 let free_port _ = Ambient.free_port ()

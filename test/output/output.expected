@@ -42,11 +42,15 @@
 no app
   FAIL  no app (_ms) (test/output/failures.ml:18)
      no app to send / to. Name one with Hunt.app (Hunt.App.command ...), or set HUNT_URL
+  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:20)
+     the condition at test/output/failures.ml:21: not within 0.05 s
 
-  3 of 3 failed in _ms
+  4 of 4 failed in _ms
   FAIL  a program that fails
      failures.exe --grep 'a program that fails'
   FAIL  a command that fails
      failures.exe --grep 'a command that fails'
   FAIL  no app
      failures.exe --grep 'no app'
+  FAIL  a wait that ends in vain says which
+     failures.exe --grep 'a wait that ends in vain says which'

@@ -49,7 +49,7 @@ val test_unit : string -> (unit -> unit) -> unit
     [promote] says that dune compares the [.corrected] files afterwards. *)
 val run : ?library:string -> ?libraries:bool -> ?promote:bool -> ?options:Cli.t -> unit -> int
 
-(** {!run}, and exit with its code. *)
+(** {!val-run}, and exit with its code. *)
 val main : ?libraries:bool -> unit -> 'a
 
 (** How many tests are registered, everyone's. *)
