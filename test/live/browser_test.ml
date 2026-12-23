@@ -245,6 +245,13 @@ let%browser "a request that is seen, and goes on" = fun page ->
   assert (!asked = 2);
   page |> refuses (expect_js "Promise.reject(new Error('no'))")
 
+(* A slow machine waits longer, for the same answer: what a script does is not done twice. *)
+let%browser "an answer that comes after the step's time" = fun page ->
+  let asked = ref 0 in
+  let page = page |> intercept "/found" (fun _ -> incr asked; Hunt.Stub.(after 0.4 pass)) |> goto "/shop" |> wait_up_to 0.3 in
+  ignore (Hunt.Unit.with_env [ ("HUNT_SLOWNESS", "50") ] (fun () -> expect_js "fetch('/found?q=a').then((r) => r.ok)" page));
+  Hunt.Unit.check_eq "asked" ~expected:1 ~got:!asked
+
 let%browser "requests beside the page" = fun page ->
   Hunt.Http.(post "/login" ~form:[ ("name", "ada") ]; get "/shop" ~expect:[ status 200 ]);
   page |> goto "/shop" |> ignore;

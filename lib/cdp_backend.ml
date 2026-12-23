@@ -210,22 +210,22 @@ let mention t slow = if slow <> "" then note t (String.trim slow)
 let over t limit = Limit.over limit && (mention t (Limit.words limit); true)
 let within t timeout f = Result.map_error (mention t) (Limit.within timeout f)
 
-(* The page's own timer ends the wait, since it can say why; this side's limit is for a page that no longer answers. On a slow
-   machine the page is asked again for as long as that has left. *)
-let rec until t selector ~limit expr =
+(* The page's own timer ends the wait, since it can say why; this side's limit is for a page that no longer answers. If the machine
+   is slow, or stood still meanwhile, the page is asked again for as long as that has left. *)
+let rec until ?(again = false) t selector ~limit expr =
   let left = Limit.left limit in
-  match ask ~timeout:(left +. 5.) t (expr (int_of_float (left *. 1000.))) with
+  match Limit.beside limit (fun () -> ask ~timeout:(left +. 5.) t (expr ~again (int_of_float (left *. 1000.)))) with
   | r when Cdp.field "ok" r = `Bool true -> Ok r
-  | r -> if Cdp.field "late" r = `Bool true && not (over t limit) then until t selector ~limit expr else Error (diag selector (Cdp.field "diag" r))
+  | r -> if Cdp.field "late" r = `Bool true && not (over t limit) then until ~again:true t selector ~limit expr else Error (diag selector (Cdp.field "diag" r))
   | exception Cdp.Protocol_error m -> failed (Backend_error m)
 
-let wait_for t cond ~limit = Result.map ignore (until t (Cond.selector cond) ~limit (Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec cond))))
+let wait_for t cond ~limit = Result.map ignore (until t (Cond.selector cond) ~limit (fun ~again ms -> js "wait" [ spec cond; `Int ms; `Bool again ]))
 let wait t cond ~timeout = wait_for t cond ~limit:(Limit.start timeout)
 
 (* ── acting ── *)
 
 (* where the mouse has to be, once the element can be used *)
-let aim t selector ~limit = until t (Some selector) ~limit (fun ms -> js "aim" [ str selector; `Int ms ])
+let aim t selector ~limit = until t (Some selector) ~limit (fun ~again:_ ms -> js "aim" [ str selector; `Int ms ])
 
 let mouse t kind at more () =
   Cdp.tell t.page "Input.dispatchMouseEvent" ([ ("type", str kind); ("x", Cdp.field "x" at); ("y", Cdp.field "y" at) ] @ more)
@@ -296,7 +296,7 @@ let act t ~selector (action : Action.t) ~timeout =
   | Hold -> hold t ~selector ~limit
   | Paste text -> let* () = ready () in let* () = on_page "focus" [] in on_page "paste" [ str text ]
   | Hover ->
-    let* r = until t (Some selector) ~limit (fun ms -> Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec (Actionable selector))) ms) in
+    let* r = until t (Some selector) ~limit (fun ~again ms -> js "wait" [ spec (Actionable selector); `Int ms; `Bool again ]) in
     mouse t "mouseMoved" (Cdp.field "at" r) [] ();
     Ok ()
   | Fill value -> let* () = ready () in refusal selector (act t (js "fill" [ str selector; str value ])) value

@@ -69,6 +69,10 @@ let before t f =
   let done_ a b = match a with Ok _ -> a | Error _ -> b in
   Eio.Fiber.first ~combine:done_ (fun () -> Ok (f ())) run_out
 
+let beside t f =
+  let rec watch () = rest t 0.25; watch () in
+  Eio.Fiber.first f watch
+
 let within seconds f = before (start seconds) f
 
 let until seconds look =
@@ -122,5 +126,10 @@ let%test "a stop does not count, but it ends all the same" =
   let once = left t in
   List.iter (late t) (List.init 100 (fun _ -> 100.));
   once > 100. && left t < 1000.
+
+let%test "it is noticed beside what keeps the time itself [budget 2s: it stands still for a second]" =
+  let t = start 5. in
+  Ambient.run (fun _ -> beside t (fun () -> Ambient.sleep 0.001; Unix.sleepf 1.3; Ambient.sleep 0.001));
+  t.stops = 1
 
 let%test "one that is fast again" = asked (start 0.001) [ "3"; "1"; "1"; "1" ] = [ false; false; true; true ]

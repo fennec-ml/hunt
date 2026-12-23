@@ -30,6 +30,10 @@ val start : float -> t
 (** {!within}, for what is left of it. *)
 val before : t -> (unit -> 'a) -> ('a, string) result
 
+(** [f ()], where another keeps the time, the browser say, and asks {!left} for it: what passes while the whole machine stands still
+    does not count. *)
+val beside : t -> (unit -> 'a) -> 'a
+
 (** Whether the time is over. It says so only after one more look at what you wait for. *)
 val over : t -> bool
 
