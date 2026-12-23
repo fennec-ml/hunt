@@ -20,6 +20,7 @@
   those before it, failed there for a reason of its own.
 - A click, or a button that is held, fails when the element moved away from the mouse every time. It passed when the time was over.
 - No port is given to two tests, nor one that another program could not take yet.
+- dune's build folder may be behind a link, as `--build-dir /tmp/…` is on macOS: tests did not find their files there, nor goldens theirs.
 - A container has the CPUs of its quota, not those of its host, and no test is over its budget because the quota was used up. An
   inline test that sleeps too long is over it on a machine with a single CPU too.
 

@@ -84,6 +84,15 @@ value hunt_is_link(value path) {
   return Val_bool(lstat(String_val(path), &s) == 0 && S_ISLNK(s.st_mode));
 }
 
+/* the path without a link on the way, or as it is where there is no such file */
+value hunt_real_path(value path) {
+  char *real = realpath(String_val(path), NULL);
+  if (real == NULL) return path;
+  value r = caml_copy_string(real);
+  free(real);
+  return r;
+}
+
 value hunt_getpid(value unit) {
   (void)unit;
   return Val_long(getpid());

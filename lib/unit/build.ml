@@ -21,8 +21,13 @@ let split ?told cwd =
     Option.bind (Text.index_of cwd "/_build") (fun i ->
         at (String.sub cwd 0 i) (String.sub cwd 0 (Option.value (String.index_from_opt cwd (i + 1) '/') ~default:(String.length cwd))))
 
+(* dune says them as they were said to it, and that way may go through a link: on macOS /tmp is one. The current folder has none in it. *)
 let here () =
-  let told = match (Env.get "DUNE_SOURCEROOT", Env.get "INSIDE_DUNE") with Some workspace, Some context -> Some (workspace, context) | _ -> None in
+  let told =
+    match (Env.get "DUNE_SOURCEROOT", Env.get "INSIDE_DUNE") with
+    | Some workspace, Some context -> Some (Sys_stubs.real_path workspace, Sys_stubs.real_path context)
+    | _ -> None
+  in
   split ?told (Sys.getcwd ())
 
 let root () = Option.map (fun p -> p.root) (here ())

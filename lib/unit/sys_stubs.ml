@@ -15,6 +15,7 @@ external lock : int -> int -> int -> unit = "hunt_lock"
 external divert : int -> string -> int = "hunt_divert" (* descriptor 1 or 2 into this file; what it was *)
 external restore : int -> int -> unit = "hunt_restore"
 external is_link : string -> bool = "hunt_is_link"
+external real_path : string -> string = "hunt_real_path"
 external custom_id : Obj.t -> string = "hunt_custom_id"
 
 (* slots and workers *)
