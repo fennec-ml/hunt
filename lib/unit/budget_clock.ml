@@ -18,14 +18,6 @@ let ms a b = float_of_int (b.wall - a.wall) /. 1e6
 
 let cpu_ms a b = float_of_int (b.cpu - a.cpu) /. 1e6
 
-(* A piece of work like a test's, which allocates, compares and walks, and what a computer of today needs for it. *)
-let work () = List.length (List.sort_uniq String.compare (List.init 1500 (fun i -> string_of_int (i * 7919 land 0xffff))))
-let usual_ms = 0.8
-
-let slowness () =
-  let one _ = let from = read () in ignore (Sys.opaque_identity (work ())); own_ms from (read ()) in
-  Float.max 1. (List.fold_left Float.min infinity (List.init 3 one) /. usual_ms)
-
 let waited_share a b =
   let waited = b.waited - a.waited and ran = b.cpu - a.cpu in
   if waited <= 0 then 0. else float_of_int waited /. float_of_int (waited + ran)

@@ -22,8 +22,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     | Error (Check.Skipped why) -> Skipped why
     | Error m -> Failed (Check.describe m)
     | Ok () when ms > budget ->
-      let slow = if slowness < 1.5 then "" else Printf.sprintf " (this machine is %.0f times slower than usual)" slowness in
-      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms budget slow)
+      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms budget (Slowness.words slowness))
     | Ok () -> Passed
   in
   let again = Queue.create () in
@@ -46,13 +45,15 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     if libraries then Build.enter_library e.case.file;
     let result, ms, slowness =
       Budget_clock.alone lock (fun () ->
+          (* a look before and one after: it may have run on a slower CPU than what follows it *)
+          let slow = Slowness.glance () in
           let watch = Slots.watch () and start = Budget_clock.read () in
           let result = attempt e.body in
           let over = Budget_clock.read () in
           let ms = Budget_clock.own_ms start over and computed = Budget_clock.cpu_ms start over in
           (* what it waits for, a process it started say, has to wait for a CPU itself: that is not the test's time *)
           let ms = Float.min before (if ms > budget_of e && Slots.crowded watch then computed else ms) in
-          (result, ms, if ms > budget_of e then Budget_clock.slowness () else 1.))
+          (result, ms, if ms > budget_of e then Float.max slow (Slowness.of_own_time ~cpu_ms:computed) else 1.))
     in
     ignore (record at (judge ~slowness e result ms) ms)
   in

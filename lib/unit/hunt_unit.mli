@@ -113,6 +113,7 @@ module Cli = Cli
 module Report = Report
 module Slots = Slots
 module Moment = Moment
+module Slowness = Slowness
 module Html = Html
 module Selector = Selector
 module Page = Page

@@ -25,11 +25,19 @@ exception Skipped of string
 
 let skip why = raise (Skipped why)
 
+let median l = List.nth (List.sort compare l) (List.length l / 2)
+
 let median_ms ?(runs = 9) f =
   ignore (Sys.opaque_identity (f ()));
-  (* its own time, as a budget has it: without the wait for a CPU that others had, and as on a computer of today *)
-  let one _ = let from = Budget_clock.read () in ignore (Sys.opaque_identity (f ())); Budget_clock.own_ms from (Budget_clock.read ()) in
-  List.nth (List.sort compare (List.init runs one)) (runs / 2) /. Budget_clock.slowness ()
+  (* its own time, as a budget has it: without the wait for a CPU that others had *)
+  let run _ = let from = Budget_clock.read () in ignore (Sys.opaque_identity (f ())); Budget_clock.own_ms from (Budget_clock.read ()) in
+  (* and as on a computer of today. This one may become slower on the way, so three looks at it: before, half way and after *)
+  let look () = Slowness.glance ~pieces:1 () in
+  let before = look () in
+  let some = List.init (runs / 2) run in
+  let half_way = look () in
+  let others = List.init (runs - (runs / 2)) run in
+  median (some @ others) /. median [ before; half_way; look () ]
 
 let allocated f =
   ignore (Sys.opaque_identity (f ()));

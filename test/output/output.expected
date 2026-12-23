@@ -76,28 +76,28 @@
      got:      "author"
      accept: HUNT_UPDATE=1
   FAIL  too slow [budget _ms: it is a test of slowness] (_ms) (test/output/failures.ml:27)
-     over its time budget: _ms > _ms, twice. Make it fast, or give it its own with a reason: "... [budget <n>ms: <why>]"
+     over its time budget: _ms > _ms (this machine is 4 times slower than usual), twice. Make it fast, or give it its own with a reason: "... [budget <n>ms: <why>]"
 
   17 of 18 tests failed, 1 golden to accept in _ms · 1 skipped: needs a printer · slowest _
   FAIL  a program that fails (_ms) (test/output/failures.ml:29)
-     wait_until's condition: not within 0.2 s
+     wait_until's condition: not within 0.05 s
      output of sh -c echo opening the database; echo no such table:
      opening the database
      no such table
-  FAIL  a command that fails (_ms) (test/output/failures.ml:33)
+  FAIL  a command that fails (_ms) (test/output/failures.ml:34)
      sh -c echo no such file; exit 2: exit code 2
      output of sh -c echo no such file; exit 2:
      no such file
-  FAIL  a command that should have (_ms) (test/output/failures.ml:34)
+  FAIL  a command that should have (_ms) (test/output/failures.ml:35)
      sh -c echo fine: exit code 0, expected exit code 2
      output of sh -c echo fine:
      fine
   skip  elsewhere (needs Linux)
-  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:38)
-     the condition at test/output/failures.ml:39: not within 0.05 s
+  FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:39)
+     the condition at test/output/failures.ml:40: not within 0.05 s
 
 no app
-  FAIL  no app (_ms) (test/output/failures.ml:35)
+  FAIL  no app (_ms) (test/output/failures.ml:36)
      no app to send / to. Name one with Hunt.app (Hunt.App.command ...), or set HUNT_URL
 
   5 of 5 failed in _ms · 1 skipped: needs Linux

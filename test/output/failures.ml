@@ -27,8 +27,9 @@ let%golden "a golden that changed" = String.concat "\n" ada.roles [@@is {|editor
 let%test "too slow [budget 1ms: it is a test of slowness]" = let t = Sys.time () in while Sys.time () -. t < 0.01 do () done; true
 
 let%system "a program that fails" = fun sb ->
-  let _ = Hunt.System.spawn sb [ "sh"; "-c"; "echo opening the database; echo no such table" ] in
-  Hunt.System.wait_until ~timeout:0.2 (fun () -> false)
+  let p = Hunt.System.spawn sb [ "sh"; "-c"; "echo opening the database; echo no such table" ] in
+  ignore (Hunt.System.wait_exit p () : Unix.process_status);
+  Hunt.System.wait_until ~timeout:0.05 (fun () -> false)
 
 let%system "a command that fails" = fun sb -> ignore (Hunt.System.succeed sb [ "sh"; "-c"; "echo no such file; exit 2" ])
 let%system "a command that should have" = fun sb -> ignore (Hunt.System.refuse sb ~code:2 [ "sh"; "-c"; "echo fine" ])

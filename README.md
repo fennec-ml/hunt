@@ -215,6 +215,7 @@ each failure prints the command that repeats it.
 | `HUNT_INTERNET=1` | Browser tests may reach the internet. |
 | `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
 | `HUNT_BUDGET_MS=100` | Another time budget for inline tests. |
+| `HUNT_SLOWNESS=5` | Take this machine for five times slower than usual, instead of measuring it: for a program that was built to be slow. |
 | `CHROME=/path` | The browser to use. |
 
 `dune` passes no options on, and does not run again what already passed: `HUNT_COUNT=10000 dune test --force`.
