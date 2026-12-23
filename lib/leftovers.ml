@@ -22,11 +22,12 @@ while read -r l; do
   esac
 done
 for x in $all; do case $x in /*) ;; *) kill -9 -"$x" ;; esac; done
-for x in $all; do case $x in /*) rm -rf "$x" || { sleep 1; rm -rf "$x"; } ;; esac; done|}
+for x in $all; do case $x in /*) n=0; until rm -rf "$x" || [ $n = 30 ]; do n=$((n+1)); sleep 1; done ;; esac; done|}
 
+(* whether that was all: a program may still be writing as it dies *)
 let clean () =
   Hashtbl.iter (fun pid () -> try Unix.kill (-pid) Sys.sigkill with Unix.Unix_error _ -> ()) programs;
-  Hashtbl.iter (fun file () -> try delete file with Unix.Unix_error _ | Sys_error _ -> ()) files
+  Hashtbl.fold (fun file () all -> match delete file with () -> all | exception (Unix.Unix_error _ | Sys_error _) -> false) files true
 
 (* the way to the shell, there from the first thing to look after *)
 let shell =
@@ -37,11 +38,8 @@ let shell =
      Unix.close input;
      let us = Unix.getpid () in
      at_exit (fun () ->
-         (* not in a fork of a test's *)
-         if Unix.getpid () = us then begin
-           clean ();
-           try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ()
-         end);
+         (* not in a fork of a test's; and what could not be cleaned away is left to the shell *)
+         if Unix.getpid () = us && clean () then try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
      let stop code = Sys.Signal_handle (fun _ -> exit code) in
      Sys.set_signal Sys.sigint (stop 130);
      Sys.set_signal Sys.sigterm (stop 143);
