@@ -3,6 +3,9 @@ let tag = "[budget "
 let default_ms =
   match Option.bind (Env.get "HUNT_BUDGET_MS") float_of_string_opt with Some f when f > 0. -> f | _ -> 50.
 
+(* A machine that builds for many says nothing of how fast a test is. *)
+let counts = Env.get "HUNT_BUDGET_MS" <> None || not (Env.on "CI" || Env.get "OPAM_PACKAGE_NAME" <> None)
+
 let of_name name =
   match Text.index_of name tag with
   | None -> Ok None

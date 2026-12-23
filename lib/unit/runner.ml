@@ -2,7 +2,8 @@
 
 open Registry
 
-let budget_of { case; _ } = if case.budget > 0. then case.budget else if case.library <> "" then Budget.default_ms else infinity
+let budget_of { case; _ } =
+  if not Budget.counts then infinity else if case.budget > 0. then case.budget else if case.library <> "" then Budget.default_ms else infinity
 let at case = if case.file = "" then "" else Printf.sprintf "%s:%d" case.file case.line
 
 let attempt body = match body () with () -> Ok () | exception e -> Error e

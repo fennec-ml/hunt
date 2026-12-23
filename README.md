@@ -163,6 +163,7 @@ contexts, each in a new tab with nothing left of the one before.
 
 **Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is, and as much more on a slow
 machine as that is slower. One that needs more says why in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
+That is for you while you write it: on a CI machine no test is too slow.
 
 **Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
 interrupted too, or killed, as dune does in watch mode when the next change comes.
@@ -216,7 +217,7 @@ each failure prints the command that repeats it.
 | `HUNT_URL=https://…` | Test this address and start nothing. |
 | `HUNT_INTERNET=1` | Browser tests may reach the internet. |
 | `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
-| `HUNT_BUDGET_MS=100` | Another time budget for inline tests. |
+| `HUNT_BUDGET_MS=100` | Another time budget for inline tests, which counts on a CI machine too. |
 | `HUNT_SLOWNESS=5` | Budgets and limits five times as long, instead of as this machine is slower: for a program that was built to be slow. |
 | `CHROME=/path` | The browser to use. |
 

@@ -1,5 +1,5 @@
 ; What a run prints when tests fail: failures.exe fails on purpose, and output.expected is every word of it, times aside. It is
-; told how slow the machine is, for what it says of that, and so that it says the same on every machine.
+; told how slow the machine is, for what it says of that, and that budgets count: so it says the same on every machine.
 
 (executable
  (name failures)
@@ -16,17 +16,33 @@
    (setenv
     HUNT_SLOWNESS
     4
-    (pipe-stdout
-     (with-accepted-exit-codes
-      1
-      (run ./failures.exe --jobs 1))
-     ; a scenario that took a second is in the summary, and all of them in seconds
-     (run
-      sed
-      -E
-      "s/[0-9.]+ ?ms/_ms/g; s/ in [0-9.]+ s( |$)/ in _ms\\1/; s/ in [0-9]+ steps/ in _ steps/; s/ · slowest .* s$//; s/slowest .*/slowest _/"))))))
+    (setenv
+     HUNT_BUDGET_MS
+     50
+     (pipe-stdout
+      (with-accepted-exit-codes
+       1
+       (run ./failures.exe --jobs 1))
+      ; a scenario that took a second is in the summary, and all of them in seconds
+      (run
+       sed
+       -E
+       "s/[0-9.]+ ?ms/_ms/g; s/ in [0-9.]+ s( |$)/ in _ms\\1/; s/ in [0-9]+ steps/ in _ steps/; s/ · slowest .* s$//; s/slowest .*/slowest _/")))))))
 
 (rule
  (alias runtest)
  (action
   (diff output.expected output.txt)))
+
+; no test is too slow on a CI machine
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   CI
+   true
+   (setenv
+    HUNT_BUDGET_MS
+    ""
+    (run ./failures.exe --jobs 1 --grep "too slow")))))

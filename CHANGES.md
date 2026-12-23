@@ -1,5 +1,7 @@
 # 0.1.3 (2026-12-23)
 
+- The time budget of an inline test no longer counts on a CI machine (`CI` is set there) nor while opam builds a package. It is for whoever
+  writes the test, and a machine that builds for many says nothing of how fast one is. `HUNT_BUDGET_MS=50` brings it back.
 - A slow machine has more time everywhere, not only for the budget of an inline test: every limit is as much longer as the machine
   is slower. That goes for a request, a step in the browser, a wait in a system test, the start of the app and a whole test, for
   `max_elapsed` and for `Load.expect`. hunt looks before it gives up, so it also holds for a machine that became slow meanwhile, or a
