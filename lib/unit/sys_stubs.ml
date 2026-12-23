@@ -7,6 +7,7 @@ external usage : unit -> int * int = "hunt_usage" (* nanoseconds of CPU, and how
 external runnable_ns : unit -> int = "hunt_runnable_ns" [@@noalloc]
 external isatty_stdout : unit -> bool = "hunt_isatty_stdout"
 external getpid : unit -> int = "hunt_getpid" [@@noalloc]
+external getppid : unit -> int = "hunt_getppid" [@@noalloc]
 external setenv : string -> string -> unit = "hunt_setenv"
 external unsetenv : string -> unit = "hunt_unsetenv"
 external lock_open : string -> int = "hunt_lock_open"

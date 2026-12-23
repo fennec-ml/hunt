@@ -2,6 +2,7 @@
 
 (executable
  (name long)
+ (modules long)
  (libraries hunt.unit unix))
 
 (rule
@@ -17,3 +18,9 @@
  (alias runtest)
  (action
   (diff output.expected output.txt)))
+
+(test
+ (name hired)
+ (modules hired)
+ (deps long.exe)
+ (libraries unix))

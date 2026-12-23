@@ -1,3 +1,7 @@
+# Unreleased
+
+- When a run of many inline tests is killed, the other processes that it had started for them stop, too. They did all that was left.
+
 # 0.1.3 (2026-12-23)
 
 - The time budget of an inline test no longer counts on a CI machine (`CI` is set there) nor while opam builds a package. It is for whoever

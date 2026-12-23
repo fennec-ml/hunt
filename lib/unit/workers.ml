@@ -3,22 +3,24 @@
 
 type team = { queue : int; mutable members : (int * string) list }
 
-(* read once: what the tests start is no worker *)
-let results_file =
-  let f = Env.get "HUNT_WORKER" in
-  if f <> None then Sys_stubs.setenv "HUNT_WORKER" "";
-  f
+(* Whose worker this is, and the file for its results. Read once: what the tests start is no worker. *)
+let employed =
+  let given = Env.get "HUNT_WORKER" in
+  if given <> None then Sys_stubs.setenv "HUNT_WORKER" "";
+  let read s = Option.map (fun i -> (int_of_string (String.sub s 0 i), String.sub s (i + 1) (String.length s - i - 1))) (String.index_opt s ' ') in
+  Option.bind given read
 
 let max_work = 4000 (* the smallest pipe buffer, in numbers of four bytes *)
 let queue_fd = 3 (* a worker's end of the pipe *)
-let can_have_some () = results_file = None && !Cli.instead = None && Sys_stubs.cpus () > 1
+let can_have_some () = employed = None && !Cli.instead = None && Sys_stubs.cpus () > 1
 
 let start work = { queue = Sys_stubs.queue (Array.of_list work); members = [] }
-let next team = match Sys_stubs.queue_take team.queue with -1 -> None | n -> Some n
+let take queue = match Sys_stubs.queue_take queue with -1 -> None | n -> Some n
+let next team = take team.queue
 
 let hire team =
   let results = Filename.temp_file "hunt-worker-" "" in
-  Sys_stubs.setenv "HUNT_WORKER" results;
+  Sys_stubs.setenv "HUNT_WORKER" (Printf.sprintf "%d %s" (Sys_stubs.getpid ()) results);
   let pid = Sys_stubs.worker Sys.executable_name Sys.argv team.queue in
   Sys_stubs.setenv "HUNT_WORKER" "";
   if pid > 0 then team.members <- (pid, results) :: team.members else Sys.remove results
@@ -39,11 +41,14 @@ let finish team =
   (!results, !ended)
 
 let work f =
-  match results_file with
+  match employed with
   | None -> false
-  | Some file ->
+  | Some (employer, file) ->
+    (* nobody wants the results if that one was killed *)
+    let is_wanted () = Sys_stubs.getppid () = employer in
     Out_channel.with_open_bin file (fun oc ->
         f
-          ~next:(fun () -> match Sys_stubs.queue_take queue_fd with -1 -> None | n -> Some n)
+          ~next:(fun () -> if is_wanted () then take queue_fd else None)
           ~report:(fun r -> Marshal.to_channel oc r []; flush oc));
+    if not (is_wanted ()) then Sys.remove file;
     true

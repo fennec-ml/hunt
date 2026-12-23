@@ -98,6 +98,11 @@ value hunt_getpid(value unit) {
   return Val_long(getpid());
 }
 
+value hunt_getppid(value unit) {
+  (void)unit;
+  return Val_long(getppid());
+}
+
 /* the identifier of a custom block (_j is int64, _i int32, _n nativeint), for the value printer */
 value hunt_custom_id(value v) {
   return caml_copy_string(Custom_ops_val(v)->identifier);
