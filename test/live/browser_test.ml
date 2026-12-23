@@ -191,7 +191,8 @@ let%browser "what a page shows before the answer" = fun page ->
   Hunt.Unit.check_eq "sent" ~expected:[ "order 1" ] ~got:(read_sent "order" page)
 
 let%browser "a button that is held" = fun page ->
-  page |> goto "/counter" |> hold "button=Hold to send" (said "Sent") |> expect_js "document.title === 'up'" |> click "button=Hold to send" |> said "Hold on" |> ignore
+  page |> goto "/counter" |> hold "button=Hold to send" (said "Sent") |> expect_js "document.title === 'up'"
+  |> eval "patience = 1e8" |> click "button=Hold to send" |> said "Hold on" |> ignore (* however long a click takes here *)
 
 let%browser "a button that is not ready" = fun page -> page |> goto "/counter" |> repeat (click "button=Menu") ~until:(said "menu") |> ignore
 

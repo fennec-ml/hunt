@@ -113,7 +113,7 @@ let counter () = Printf.sprintf {|<h1>Counter</h1>
   ws.onopen = () => { $("#open").textContent = "open"; }; ws.onclose = () => { $("#open").textContent = "closed"; };
   ws.onmessage = (e) => say(e.data);
   $("#send").onclick = () => { say("Sending"); ws.send("ping"); ws.send("order " + ++n); };
-  let timer; $("#hold").onmousedown = () => { say("Hold on"); timer = setTimeout(() => say("Sent"), 150); }; $("#hold").onmouseup = () => { clearTimeout(timer); document.title = "up"; };
+  let timer, patience = 150; $("#hold").onmousedown = () => { say("Hold on"); timer = setTimeout(() => say("Sent"), patience); }; $("#hold").onmouseup = () => { clearTimeout(timer); document.title = "up"; };
   $("#copy").onclick = () => navigator.clipboard.writeText("code 7");
   $(".drop").onpaste = (e) => { e.preventDefault(); say("pasted " + e.clipboardData.getData("text/plain")); };
   document.addEventListener("visibilitychange", () => say(document.visibilityState));
@@ -171,7 +171,7 @@ let answer (r : Stub.request) =
   | "GET", "/logout" -> redirect "/" ~headers:[ ("Set-Cookie", "session=; Path=/; Max-Age=0") ]
   | "GET", "/events" -> Stub.stream ~every:0.02 ~headers:[ ("Content-Type", "text/event-stream") ] [ "event: tick\ndata: 1\n"; "\ndata: 2\n\n"; "data: 3\n\n" ]
   | "GET", "/later" -> if Atomic.fetch_and_add tries 1 < 3 then Stub.reply ~status:503 "" else Stub.reply "done"
-  | "GET", "/slow" -> Stub.after 2. (Stub.reply "slow")
+  | "GET", "/slow" -> Stub.after 3600. (Stub.reply "slow")
   | "GET", "/hang-up" -> Stub.hang_up
   | _, "/echo" -> Stub.reply ~headers:[ ("X-Method", r.meth); ("Content-Type", "text/plain") ] r.body
   | _ -> html ~status:404 "nothing here"
