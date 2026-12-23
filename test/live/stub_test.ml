@@ -37,7 +37,7 @@ let () =
       get "/den" ~expect:[ body_is "Pears" ];
       assert (!filled = 1))
 
-let%test "a stub that is closed takes no callers of the next one" =
+let%test "a stub that is closed takes no callers of the next one [budget 500ms: fifty servers]" =
   let ask () =
     let stub = Stub.websocket () in
     let port = Stub.port stub in

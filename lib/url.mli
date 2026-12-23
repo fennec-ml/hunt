@@ -15,5 +15,8 @@ val origin : t -> string
 
 val tls : t -> bool
 
+(** Whether this host is the machine itself: [localhost], and every name that ends in [.localhost] or [.test]. *)
+val is_here : string -> bool
+
 (** [http://localhost:<port>] *)
 val local : ?https:bool -> int -> string

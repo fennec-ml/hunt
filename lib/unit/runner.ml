@@ -15,13 +15,15 @@ type outcome = Passed | Failed of string | Changed of string | Skipped of string
    budget after the others, when it has had a second run on its own. *)
 let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
   Budget_clock.with_lock @@ fun lock ->
-  let judge e result ms =
+  let judge ?(slowness = 1.) e result ms =
+    let budget = budget_of e *. slowness in
     match result with
     | Error (Golden.Mismatch _ as m) -> Changed (Check.describe m)
     | Error (Check.Skipped why) -> Skipped why
     | Error m -> Failed (Check.describe m)
-    | Ok () when ms > budget_of e ->
-      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms (budget_of e))
+    | Ok () when ms > budget ->
+      let slow = if slowness < 1.5 then "" else Printf.sprintf " (this machine is %.0f times slower than usual)" slowness in
+      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms budget slow)
     | Ok () -> Passed
   in
   let again = Queue.create () in
@@ -42,17 +44,17 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
   in
   let second (at, e, before) =
     if libraries then Build.enter_library e.case.file;
-    let result, ms =
+    let result, ms, slowness =
       Budget_clock.alone lock (fun () ->
           let watch = Slots.watch () and start = Budget_clock.read () in
           let result = attempt e.body in
           let over = Budget_clock.read () in
           let ms = Budget_clock.own_ms start over and computed = Budget_clock.cpu_ms start over in
           (* what it waits for, a process it started say, has to wait for a CPU itself: that is not the test's time *)
-          (result, if ms > budget_of e && Slots.crowded watch then computed else ms))
+          let ms = Float.min before (if ms > budget_of e && Slots.crowded watch then computed else ms) in
+          (result, ms, if ms > budget_of e then Budget_clock.slowness () else 1.))
     in
-    let ms = Float.min before ms in
-    ignore (record at (judge e result ms) ms)
+    ignore (record at (judge ~slowness e result ms) ms)
   in
   let unless_stopped f x = if not (stop ()) then f x in
   let rec go () = match next () with Some i -> List.iter (unless_stopped first) files.(i); go () | None -> () in

@@ -24,8 +24,13 @@ let origin u =
   Printf.sprintf "%s://%s:%d" u.scheme (if String.contains u.host ':' then "[" ^ u.host ^ "]" else u.host) u.port
 
 let tls u = u.scheme = "https" || u.scheme = "wss"
+
+let is_here host =
+  List.mem host [ "localhost"; "127.0.0.1"; "::1"; "0.0.0.0" ] || List.exists (fun suffix -> String.ends_with ~suffix host) [ ".localhost"; ".test" ]
+
 let local ?(https = false) port = Printf.sprintf "http%s://localhost:%d" (if https then "s" else "") port
 
+let%test "this machine" = List.for_all is_here [ "localhost"; "admin.localhost"; "shop.test"; "::1" ] && not (List.exists is_here [ "example.com"; "localhost.example.com" ])
 let%test "whole" = parse "http://localhost:4000/api/x" = { scheme = "http"; host = "localhost"; port = 4000; path = "/api/x" }
 let%test "no scheme" = parse "example.com:8080" = { scheme = "http"; host = "example.com"; port = 8080; path = "" }
 let%test "https has its own port" = parse "https://acme.com" = { scheme = "https"; host = "acme.com"; port = 443; path = "" }

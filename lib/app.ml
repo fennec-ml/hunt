@@ -19,10 +19,8 @@ type instance = { url : Url.t; endpoints : (string * string) list; process : Pro
 (* an app that is not on this machine needs the internet, and so do its pages *)
 let elsewhere = ref false
 
-let is_here host = List.mem host [ "localhost"; "127.0.0.1"; "[::1]"; "::1"; "0.0.0.0" ] || String.ends_with ~suffix:".localhost" host || String.ends_with ~suffix:".test" host
-
 let at ?(endpoints = []) url =
-  if not (is_here (Url.parse url).host) then elsewhere := true;
+  if not (Url.is_here (Url.parse url).host) then elsewhere := true;
   Running { url; endpoints }
 
 let command ?at_time ?(env = fun _ -> []) ?cwd ?(ready = Listening) ?(endpoints = fun _ -> []) ?(https = false) ?(timeout = 30.) argv =

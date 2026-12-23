@@ -1,3 +1,10 @@
+# 0.1.2 (2026-12-23)
+
+- A slow machine, a small board or an emulated one, gives a test as much more time as it is slower. `median_ms` measures as on a
+  computer of today, so that a limit in a test holds everywhere.
+- `localhost`, and names that end in `.localhost` or `.test`, are this machine without asking a resolver: a jail or a container
+  may have none.
+
 # 0.1.1 (2026-12-23)
 
 - A port that another program takes before the app has it is no failure: the app starts again on another one. Ports come from

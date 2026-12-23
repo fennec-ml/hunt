@@ -27,9 +27,9 @@ let skip why = raise (Skipped why)
 
 let median_ms ?(runs = 9) f =
   ignore (Sys.opaque_identity (f ()));
-  (* its own time, as a budget has it: without the wait for a CPU that others had *)
+  (* its own time, as a budget has it: without the wait for a CPU that others had, and as on a computer of today *)
   let one _ = let from = Budget_clock.read () in ignore (Sys.opaque_identity (f ())); Budget_clock.own_ms from (Budget_clock.read ()) in
-  List.nth (List.sort compare (List.init runs one)) (runs / 2)
+  List.nth (List.sort compare (List.init runs one)) (runs / 2) /. Budget_clock.slowness ()
 
 let allocated f =
   ignore (Sys.opaque_identity (f ()));

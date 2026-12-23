@@ -161,8 +161,8 @@ among processes. Each test file gets its own instance of your program, and as ma
 for, in all runners of a build together. A browser test of six steps takes about 20 ms, a click a little over one: tests take turns in warm browser
 contexts, each in a new tab with nothing left of the one before.
 
-**Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is. One that needs more says why
-in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
+**Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is, and as much more on a slow
+machine as that is slower. One that needs more says why in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
 
 **Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
 interrupted too, or killed, as dune does in watch mode when the next change comes.

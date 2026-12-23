@@ -96,20 +96,24 @@ let connection ~host ~port flow = { flow; reader = Eio.Buf_read.of_flow flow ~ma
 
 let duplex flow = (flow :> [ `R | `W | `Shutdown | `Flow ] Eio.Resource.t)
 
+(* IPv4 first. This machine needs nobody who knows its name, and in a jail or a container there may be nobody. *)
+let addresses net (u : Url.t) =
+  if Url.is_here u.host then List.map (fun ip -> `Tcp (ip, u.port)) Eio.Net.Ipaddr.[ V4.loopback; V6.loopback ]
+  else
+    let v4, others =
+      List.partition
+        (function `Tcp (ip, _) -> Eio.Net.Ipaddr.fold ip ~v4:(fun _ -> true) ~v6:(fun _ -> false) | `Unix _ -> false)
+        (Eio.Net.getaddrinfo_stream ~service:(string_of_int u.port) net u.host)
+    in
+    v4 @ others
+
 let connect ~sw ~net (u : Url.t) =
-  let addr =
-    match Eio.Net.getaddrinfo_stream ~service:(string_of_int u.port) net u.host with
-    | [] -> failwith ("no address for " ^ u.host)
-    | addrs -> ( match List.find_opt (function `Tcp (ip, _) -> Eio.Net.Ipaddr.fold ip ~v4:(fun _ -> true) ~v6:(fun _ -> false) | _ -> false) addrs with
-      | Some v4 -> v4 :: List.filter (( <> ) v4) addrs
-      | None -> addrs)
-  in
   let rec first = function
     | [ a ] -> Eio.Net.connect ~sw net a
     | a :: rest -> ( try Eio.Net.connect ~sw net a with Eio.Io _ -> first rest)
-    | [] -> assert false
+    | [] -> failwith ("no address for " ^ u.host)
   in
-  let socket = first addr in
+  let socket = first (addresses net u) in
   (* a request goes out whole, now *)
   Option.iter (fun fd -> Eio_unix.Fd.use_exn "nodelay" fd (fun fd -> try Unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ())) (Eio_unix.Resource.fd_opt socket);
   if Url.tls u then begin

@@ -13,6 +13,10 @@ val ms : reading -> reading -> float
 (** Milliseconds of CPU used between two readings. *)
 val cpu_ms : reading -> reading -> float
 
+(** How many times slower than a computer of today this one is at the moment: 1, or more for a small board, an emulated machine
+    or a core that saves energy. Takes a millisecond, and as much more. *)
+val slowness : unit -> float
+
 (** Of the time between them that it wanted a CPU, the part it had to wait for one. *)
 val waited_share : reading -> reading -> float
 
