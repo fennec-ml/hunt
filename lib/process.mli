@@ -14,6 +14,12 @@ type input = Nothing | Text of string | Pipe | Terminal
     [Failure] when it cannot be started. *)
 val start : ?at_time:string -> ?env:(string * string) list -> ?cwd:string -> ?input:input -> ?errors:string -> log:string -> string list -> t
 
+(** The file of the program with this name, on our PATH. *)
+val on_path : string -> string option
+
+(** Whether this file is a program. *)
+val executable : string -> bool
+
 (** Its time of day goes on by so many seconds. Raises [Failure] when it has this machine's. *)
 val advance : t -> float -> unit
 

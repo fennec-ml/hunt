@@ -1,4 +1,4 @@
-external spawn : string array -> string array -> string -> int * int * string * string -> int = "hunt_spawn"
+external spawn : string array -> string array -> string -> int * int * string * string -> (int -> unit) -> int = "hunt_spawn"
 
 let programs : (int, unit) Hashtbl.t = Hashtbl.create 8
 let files : (string, unit) Hashtbl.t = Hashtbl.create 8
@@ -33,7 +33,7 @@ let shell =
   lazy
     (let input, output = Unix.pipe ~cloexec:true () in
      let number : Unix.file_descr -> int = Obj.magic (* a descriptor is one, on Unix *) in
-     let pid = spawn [| "/bin/sh"; "-c"; script |] [| "PATH=/usr/bin:/bin" |] "/" (number input, -1, "/dev/null", "") in
+     let pid = spawn [| "/bin/sh"; "sh"; "-c"; script |] [| "PATH=/usr/bin:/bin" |] "/" (number input, -1, "/dev/null", "") ignore in
      Unix.close input;
      let us = Unix.getpid () in
      at_exit (fun () ->

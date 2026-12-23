@@ -1,6 +1,6 @@
 type input = Nothing | Text of string | Pipe | Terminal
 
-external spawn : string array -> string array -> string -> int * int * string * string -> int = "hunt_spawn"
+external spawn : string array -> string array -> string -> int * int * string * string -> (int -> unit) -> int = "hunt_spawn"
 external terminal : int -> int -> Unix.file_descr * Unix.file_descr = "hunt_terminal"
 
 (* our end of what it reads; a terminal belongs to the thread that records it, which says when it is done *)
@@ -27,17 +27,21 @@ let environment extra =
   let kept = List.filter (fun kv -> not (List.mem_assoc (name kv) extra)) (Array.to_list (Unix.environment ())) in
   Array.of_list (List.map (fun (k, v) -> k ^ "=" ^ v) extra @ kept)
 
+let executable p = match Unix.access p [ Unix.X_OK ] with () -> not (Sys.is_directory p) | exception Unix.Unix_error _ -> false
+let absolute p = if Filename.is_relative p then Filename.concat (Sys.getcwd ()) p else p
+let on_path name =
+  let folders = String.split_on_char ':' (Option.value (Sys.getenv_opt "PATH") ~default:"") in
+  List.find_opt executable (List.map (fun dir -> absolute (Filename.concat dir name)) folders)
+
 (* A program named by a relative path is looked for here, then beside the running test program: dune runs a test in
-   its build folder, dune exec wherever you are. *)
+   its build folder, dune exec wherever you are. A name alone is looked for on our PATH, not on one that the test gives it. *)
 let locate program =
-  if not (String.contains program '/') || not (Filename.is_relative program) then program
+  if not (String.contains program '/') then Option.value (on_path program) ~default:program
   else
-    let here = Filename.concat (Sys.getcwd ()) program in
     let folder = Filename.dirname Sys.executable_name in
     let folder = if Filename.check_suffix folder ".inline-tests" then Filename.dirname folder else folder in
-    let beside = Filename.concat folder program in
-    let beside = if Filename.is_relative beside then Filename.concat (Sys.getcwd ()) beside else beside in
-    if (not (Sys.file_exists here)) && Sys.file_exists beside then beside else here
+    let here = absolute program and beside = absolute (Filename.concat folder program) in
+    if Filename.is_relative program && (not (Sys.file_exists here)) && Sys.file_exists beside then beside else here
 
 (* what a program writes to its terminal goes on to the log; a thread, for the test may be doing anything *)
 let record terminal log =
@@ -129,11 +133,14 @@ let start ?at_time ?(env = []) ?(cwd = ".") ?(input = Nothing) ?(errors = "") ~l
   let stdin, output, ours = prepare input ~log in
   let number : Unix.file_descr -> int = Obj.magic in
   Fun.protect ~finally:(fun () -> if stdin <> no_descriptor then Unix.close stdin) @@ fun () ->
-  match spawn (Array.of_list (locate (List.hd argv) :: List.tl argv)) (environment env) cwd (number stdin, number output, log, errors) with
-  | pid ->
-    Leftovers.started pid;
-    { clock; pid; argv; log; input = ours; status = None; read = "" }
-  | exception Unix.Unix_error (e, _, _) -> failwith (Printf.sprintf "cannot start %s: %s" (List.hd argv) (Unix.error_message e))
+  let name = List.hd argv and child = ref 0 in
+  let file = locate name in
+  let program = file :: (if String.contains name '/' then file else name) :: List.tl argv in
+  match spawn (Array.of_list program) (environment env) cwd (number stdin, number output, log, errors) (fun pid -> child := pid; Leftovers.started pid) with
+  | pid -> { clock; pid; argv; log; input = ours; status = None; read = "" }
+  | exception Unix.Unix_error (e, _, _) ->
+    Leftovers.ended !child;
+    failwith (Printf.sprintf "cannot start %s: %s" name (Unix.error_message e))
 
 (* its last words may still be on their way from the terminal to the log *)
 let last_words t =

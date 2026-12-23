@@ -3,20 +3,17 @@
 
 exception No_browser of string
 
-let executable p = match Unix.access p [ Unix.X_OK ] with () -> not (Sys.is_directory p) | exception Unix.Unix_error _ -> false
-
 let find () =
-  let on_path name = List.map (fun dir -> Filename.concat dir name) (String.split_on_char ':' (Option.value (Sys.getenv_opt "PATH") ~default:"")) in
   let usual =
     [ "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "/Applications/Chromium.app/Contents/MacOS/Chromium";
       "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"; "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" ]
-    @ List.concat_map on_path [ "google-chrome"; "google-chrome-stable"; "chromium"; "chromium-browser"; "chrome"; "microsoft-edge" ]
+    @ List.filter_map Process.on_path [ "google-chrome"; "google-chrome-stable"; "chromium"; "chromium-browser"; "chrome"; "microsoft-edge" ]
   in
   match Hunt_unit.Env.get "CHROME" with
-  | Some p when executable p -> p
+  | Some p when Process.executable p -> p
   | Some p -> raise (No_browser (Printf.sprintf "CHROME is %s, which is not a program" p))
   | None -> (
-    match List.find_opt executable usual with
+    match List.find_opt Process.executable usual with
     | Some p -> p
     | None -> raise (No_browser "no Chrome or Chromium on this machine: install one, or set CHROME=/path/to/it"))
 
