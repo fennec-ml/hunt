@@ -2,7 +2,7 @@
 
     dune starts many runners at a time, and none knows of the others. So whatever a runner does beside its first thing takes a
     slot, one of as many as the machine has CPUs, in the whole build. What else the machine is doing shows in how many of its
-    CPUs are idle. *)
+    CPUs are idle: of those that this program may use, if it is in a container. *)
 
 type t
 
@@ -10,6 +10,10 @@ type t
 val take : unit -> t option
 
 val give : t -> unit
+
+(** How many CPUs were idle between two looks at their clock ticks (idle, all, of how many CPUs), and no more than [ours]: a quota
+    may let us have fewer. *)
+val idle : ours:float -> int * int * int -> int * int * int -> float
 
 type watch
 
@@ -22,5 +26,6 @@ val room : watch -> int
     a process that computes; one that mostly waits for others is always kept waiting a little. *)
 val waiting : watch -> float
 
-(** Whether, since the last question, not one CPU was idle on average. *)
+(** Whether, since the last question, not one CPU was idle on average. The only CPU of a machine counts as idle when nobody but
+    you had some of it. *)
 val crowded : watch -> bool

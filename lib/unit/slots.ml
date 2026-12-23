@@ -26,7 +26,7 @@ let free () =
 
 (* ── what the machine has left ── *)
 
-type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int }
+type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int * int }
 
 let watch () = { reading = Budget_clock.read (); ticks = Sys_stubs.cpu_ticks () }
 
@@ -42,11 +42,16 @@ let waiting w =
     share
   end
 
+let idle ~ours (idle, all, _) (idle', all', count) =
+  if all' <= all then ours /. 2. (* it does not say *)
+  else Float.min ours (float_of_int (count * (idle' - idle)) /. float_of_int (all' - all))
+
 let idle_cpus w =
-  let idle, all = w.ticks and idle', all' = Sys_stubs.cpu_ticks () in
-  w.ticks <- (idle', all');
-  if all' <= all then float_of_int (Lazy.force cpus) /. 2. (* it does not say *)
-  else float_of_int (Lazy.force cpus * (idle' - idle)) /. float_of_int (all' - all)
+  let before = w.ticks in
+  w.ticks <- Sys_stubs.cpu_ticks ();
+  idle ~ours:(float_of_int (Lazy.force cpus)) before w.ticks
 
 let room w = min (free ()) (int_of_float (idle_cpus w))
-let crowded w = long_enough w && idle_cpus w < 1.
+
+(* the only CPU of a small machine is never quite idle, for the one who asks was there *)
+let crowded w = long_enough w && idle_cpus w < Float.min 1. (0.9 *. float_of_int (Lazy.force cpus))

@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -128,44 +129,89 @@ value hunt_lock(value fd, value kind, value len) {
 
 /* ── slots: one byte of a file each, held by an exclusive lock ── */
 
+#if defined(__linux__)
+/* look at this file of the cgroup the program is in, a container or a service with a quota, and of each one around it */
+static void each_cgroup(const char *name, void (*look)(FILE *, long long *), long long *found) {
+  char line[4096], file[4200], *path = line + 3;
+  int known = 0;
+  FILE *f = fopen("/proc/self/cgroup", "r");
+  if (f == NULL) return;
+  while (!known && fgets(line, sizeof line, f) != NULL) known = strncmp(line, "0::/", 4) == 0;
+  fclose(f);
+  if (!known) return;
+  path[strcspn(path, "\n")] = 0;
+  if (path[1] == 0) path[0] = 0;
+  for (char *last = path; last != NULL;) {
+    snprintf(file, sizeof file, "/sys/fs/cgroup%s/%s", path, name);
+    if ((f = fopen(file, "r")) != NULL) {
+      look(f, found);
+      fclose(f);
+    }
+    if ((last = strrchr(path, '/')) != NULL) *last = 0;
+  }
+}
+
+static void look_at_quota(FILE *f, long long *cpus) {
+  long long quota, period;
+  if (fscanf(f, "%lld %lld", &quota, &period) == 2 && period > 0 && quota < *cpus * period) *cpus = (quota + period - 1) / period;
+}
+#endif
+
+/* those this program may use: a container has a few of the machine's, or a quota of their time */
 value hunt_cpus(value unit) {
   (void)unit;
-  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  long long n = sysconf(_SC_NPROCESSORS_ONLN);
+#if defined(__linux__)
+  cpu_set_t ours;
+  if (sched_getaffinity(0, sizeof ours, &ours) == 0) n = CPU_COUNT(&ours);
+  each_cgroup("cpu.max", look_at_quota, &n);
+#endif
   return Val_long(n < 1 ? 1 : n);
 }
 
-/* clock ticks of all CPUs since the machine started: (idle, all). (0, 0) where the system does not say. */
+/* clock ticks of the CPUs that this program may run on, since the machine started: (idle, all, how many CPUs that is), 0 where the
+   system does not say */
 value hunt_cpu_ticks(value unit) {
   (void)unit;
   uint64_t idle = 0, all = 0;
+  long count = 0;
 #if defined(__APPLE__)
   /* for each CPU: host_statistics, which adds them up, repeats an old answer when asked often */
   static mach_port_t host;
   if (host == 0) host = mach_host_self();
   natural_t cpus;
   processor_info_array_t ticks;
-  mach_msg_type_number_t count;
-  if (host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpus, &ticks, &count) == KERN_SUCCESS) {
-    for (mach_msg_type_number_t i = 0; i < count; i++) {
+  mach_msg_type_number_t n;
+  if (host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpus, &ticks, &n) == KERN_SUCCESS) {
+    for (mach_msg_type_number_t i = 0; i < n; i++) {
       all += (unsigned)ticks[i];
       if (i % CPU_STATE_MAX == CPU_STATE_IDLE) idle += (unsigned)ticks[i];
     }
-    vm_deallocate(mach_task_self(), (vm_address_t)ticks, count * sizeof *ticks);
+    count = cpus;
+    vm_deallocate(mach_task_self(), (vm_address_t)ticks, n * sizeof *ticks);
   }
 #elif defined(__linux__)
-  unsigned long long t[8] = {0}; /* user nice system idle iowait irq softirq steal */
-  FILE *f = fopen("/proc/stat", "r");
+  cpu_set_t ours;
+  char line[256];
+  int cpu;
+  FILE *f = sched_getaffinity(0, sizeof ours, &ours) == 0 ? fopen("/proc/stat", "r") : NULL;
   if (f != NULL) {
-    if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", t, t + 1, t + 2, t + 3, t + 4, t + 5, t + 6, t + 7) >= 4) {
+    /* the sum of them all, then a line for each: cpu3 user nice system idle iowait irq softirq steal */
+    while (fgets(line, sizeof line, f) != NULL && strncmp(line, "cpu", 3) == 0) {
+      unsigned long long t[8] = {0};
+      if (line[3] == ' ' || sscanf(line, "cpu%d %llu %llu %llu %llu %llu %llu %llu %llu", &cpu, t, t + 1, t + 2, t + 3, t + 4, t + 5, t + 6, t + 7) < 5) continue;
+      if (!CPU_ISSET(cpu, &ours)) continue;
       for (int i = 0; i < 8; i++) all += t[i];
-      idle = t[3] + t[4];
+      idle += t[3] + t[4];
+      count++;
     }
     fclose(f);
   }
 #endif
-  value r = caml_alloc_small(2, 0);
+  value r = caml_alloc_small(3, 0);
   Field(r, 0) = Val_long((intnat)idle);
   Field(r, 1) = Val_long((intnat)all);
+  Field(r, 2) = Val_long(count);
   return r;
 }
 
