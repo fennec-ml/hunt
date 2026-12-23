@@ -8,7 +8,8 @@
     [HUNT_SLOWNESS=5] says it instead, for a program under test that was built to be slow. *)
 
 (** By the clock on the wall, with all else the machine does: what someone who waits has to reckon with. It works for [during]
-    seconds (default 0.2, and at least three pieces of work of a millisecond each) and calls [between] after each piece. *)
+    seconds (default 0.2, and at least three pieces of work of a millisecond each), for 0.2 more if that seemed slow, and calls
+    [between] after each piece. *)
 val now : ?between:(unit -> unit) -> ?during:float -> unit -> float
 
 (** What [HUNT_SLOWNESS] says. *)

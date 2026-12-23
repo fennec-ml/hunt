@@ -26,7 +26,14 @@ let of_own_time ~cpu_ms = or_given (fun () -> measured Budget_clock.without_wait
 (* Work without a pause, for only that shows what others leave of the CPU, and a container's quota of it: who works a little now
    and then is served at once. *)
 let now ?between ?(during = 0.2) () =
-  let f = or_given (fun () -> measured Budget_clock.ms ?between (fun n from now -> n < 3 || Budget_clock.ms from now < during *. 1000.)) in
+  let until = ref (during *. 1000.) and sure = ref false in
+  let more n from now =
+    let ms = Budget_clock.ms from now in
+    n < 3 || ms < !until
+    (* one stall is much of a short look: if the machine seems slow, a longer one shows whether it is *)
+    || ((not !sure) && ms >= 1.5 *. float_of_int n *. usual_ms && (sure := true; until := ms +. 200.; true))
+  in
+  let f = or_given (fun () -> measured Budget_clock.ms ?between more) in
   if f < 1.5 then 1. else f
 
 let words f = if f < 1.5 then "" else Printf.sprintf " (this machine is %.0f times slower than usual)" f

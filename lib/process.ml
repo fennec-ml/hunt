@@ -231,12 +231,12 @@ let tail ?(max = 2000) s =
   if n <= max then s else "..." ^ String.sub s (n - max) max
 
 let%test "a program that no signal reaches holds up nothing" =
-  let pid = Unix.create_process "sleep" [| "sleep"; "3600" |] Unix.stdin Unix.stdout Unix.stderr in (* without a session of its own *)
-  let t = { clock = None; pid; argv = [ "sleep"; "3600" ]; log = ""; input = No_writer; status = None; read = "" } in
+  let pid = Unix.create_process "sleep" [| "sleep"; "60" |] Unix.stdin Unix.stdout Unix.stderr in (* without a session of its own *)
+  let t = { clock = None; pid; argv = [ "sleep"; "60" ]; log = ""; input = No_writer; status = None; read = "" } in
   let said = Hunt_unit.printed ~errors:true (fun () -> kill ~within:0.001 t) in
   Unix.kill pid Sys.sigkill;
   Limit.until 10. (fun () -> if alive t then None else Some ()) = Ok ()
-  && Hunt_unit.contains said "sleep 3600" && Hunt_unit.contains said "still there"
+  && Hunt_unit.contains said "sleep 60" && Hunt_unit.contains said "still there"
 
 let%test "nor does one that reads nothing" =
   let theirs, ours = Unix.pipe ~cloexec:true () in

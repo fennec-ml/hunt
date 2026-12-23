@@ -12,3 +12,9 @@ let compute ms = let until = Sys.time () +. (ms /. 1000.) in while Sys.time () <
 
 let%test "median_ms is of a computer of today" = on_one "10" (fun () -> median_ms ~runs:3 (fun () -> compute 5.)) < 2.
 let%test "and of what a function sleeps too [budget 1s: it sleeps]" = on_one "1" (fun () -> median_ms ~runs:3 (fun () -> Unix.sleepf 0.005)) >= 4.
+
+let%test "one stall does not decide: it looks on [budget 1s: for as long as that takes]" =
+  let from = Moment.passed () and stalled = ref false in
+  let stall () = if not !stalled then (stalled := true; Unix.sleepf 0.02) in
+  ignore (on_one "" (fun () -> Slowness.now ~during:0.001 ~between:stall ()));
+  Moment.passed () -. from >= 0.22

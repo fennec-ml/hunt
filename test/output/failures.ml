@@ -24,7 +24,14 @@ let%prop "the smallest value that breaks it" = fun (l : int list) -> List.length
 type op = Add of { key : string; weight : float } | Remove of string | Clear
 let%prop "the calls that break it" = fun (ops : op list) -> not (List.mem Clear ops) || List.length ops < 2
 let%golden "a golden that changed" = String.concat "\n" ada.roles [@@is {|editor|}]
-let%test "too slow [budget 1ms: it is a test of slowness]" = let t = Sys.time () in while Sys.time () -. t < 0.01 do () done; true
+let work ms = let t = Sys.time () in while Sys.time () -. t < ms /. 1000. do () done
+let%test "too slow [budget 1ms: it is a test of slowness]" = work 10.; true
+
+(* a second run, for its time, finds another world than the first; this one has the time, for it is on a slow machine *)
+let seen = Hashtbl.create 2
+let once what ms = work ms; let first = not (Hashtbl.mem seen what) in Hashtbl.replace seen what (); first
+let%test "true once [budget 100ms: it takes a little more]" = once "this" 110.
+let%test "true once, and too slow [budget 10ms: it takes more]" = once "that" 110.
 
 let%system "a program that fails" = fun sb ->
   let p = Hunt.System.spawn sb [ "sh"; "-c"; "echo opening the database; echo no such table" ] in

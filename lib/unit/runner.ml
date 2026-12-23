@@ -15,15 +15,20 @@ type outcome = Passed | Failed of string | Changed of string | Skipped of string
    budget after the others, when it has had a second run on its own. *)
 let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
   Budget_clock.with_lock @@ fun lock ->
-  let judge ?(slowness = 1.) e result ms =
-    let budget = budget_of e *. slowness in
-    match result with
+  let judge = function
     | Error (Golden.Mismatch _ as m) -> Changed (Check.describe m)
     | Error (Check.Skipped why) -> Skipped why
     | Error m -> Failed (Check.describe m)
-    | Ok () when ms > budget ->
-      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s, twice. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"" ms budget (Slowness.words slowness))
     | Ok () -> Passed
+  in
+  (* That it holds, the first run has shown. The second is about its time, and may fail: a test can count on being the first, or on
+     those before it. *)
+  let judge_time e second ms ~slowness =
+    let budget = budget_of e *. slowness in
+    if ms <= budget then Passed
+    else
+      let twice, but = match second with Ok () -> (", twice", "") | Error m -> ("", "\nIt ran again, to be sure, and failed then: " ^ Check.describe m) in
+      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s%s. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"%s" ms budget (Slowness.words slowness) twice but)
   in
   let again = Queue.create () in
   (* one test's closing reading is the next one's opening reading *)
@@ -39,7 +44,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     mark := over;
     match result with
     | Ok () when ms > budget_of e -> Queue.add (at, e, ms) again
-    | _ -> if record at (judge e result ms) ms then mark := Budget_clock.read ()
+    | _ -> if record at (judge result) ms then mark := Budget_clock.read ()
   in
   let second (at, e, before) =
     if libraries then Build.enter_library e.case.file;
@@ -52,10 +57,10 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
           let over = Budget_clock.read () in
           let ms = Budget_clock.own_ms start over and computed = Budget_clock.cpu_ms start over in
           (* what it waits for, a process it started say, has to wait for a CPU itself: that is not the test's time *)
-          let ms = Float.min before (if ms > budget_of e && Slots.crowded watch then computed else ms) in
+          let ms = if Result.is_error result then before else Float.min before (if ms > budget_of e && Slots.crowded watch then computed else ms) in
           (result, ms, if ms > budget_of e then Float.max slow (Slowness.of_own_time ~cpu_ms:computed) else 1.))
     in
-    ignore (record at (judge ~slowness e result ms) ms)
+    ignore (record at (judge_time e result ms ~slowness) ms)
   in
   let unless_stopped f x = if not (stop ()) then f x in
   let rec go () = match next () with Some i -> List.iter (unless_stopped first) files.(i); go () | None -> () in

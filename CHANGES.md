@@ -16,6 +16,8 @@
   it: a run that took longer lost all browser tests from there on. A page ends with its test now.
 - More text than a pipe holds, sent to a program that does not read it, stopped the whole run. The others go on now, and after 30 seconds
   the test fails and says so.
+- An inline test over its budget runs once more, and only the time of that run counts now. One that can hold only once, or that builds on
+  those before it, failed there for a reason of its own.
 - A click, or a button that is held, fails when the element moved away from the mouse every time. It passed when the time was over.
 - No port is given to two tests, nor one that another program could not take yet.
 - A container has the CPUs of its quota, not those of its host, and no test is over its budget because the quota was used up. An
