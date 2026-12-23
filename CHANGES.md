@@ -1,3 +1,26 @@
+# 0.1.3 (2026-12-23)
+
+- A slow machine has more time everywhere, not only for the budget of an inline test: every limit is as much longer as the machine
+  is slower. That goes for a request, a step in the browser, a wait in a system test, the start of the app and a whole test, for
+  `max_elapsed` and for `Load.expect`. hunt looks before it gives up, so it also holds for a machine that became slow meanwhile, or a
+  container that has little of a CPU. The failure says how slow the machine was. The time in which all stands still, a laptop asleep or a
+  container on hold, does not count.
+- `HUNT_SLOWNESS=5` takes the machine for five times slower instead of measuring it. hunt's own tests no longer depend on how fast the
+  machine is.
+- A program that a test starts can be ended from its first moment. A runner that was killed just then left it behind, and in a container
+  with an emulated CPU (qemu) a test that ended one right after its start stood still for ever. There a program that does not exist is
+  noticed now, too. And a program that cannot be ended, for it runs as another user, no longer holds up all other tests: hunt says so.
+- On macOS a program that was just being started when its parent was killed lived on. hunt kills until nobody is left, and it also removes
+  what a dying program still writes into its folder.
+- On macOS a second page (`another`), or the page of a test that failed, ran on after its test, and a minute later Chrome ended because of
+  it: a run that took longer lost all browser tests from there on. A page ends with its test now.
+- More text than a pipe holds, sent to a program that does not read it, stopped the whole run. The others go on now, and after 30 seconds
+  the test fails and says so.
+- A click, or a button that is held, fails when the element moved away from the mouse every time. It passed when the time was over.
+- No port is given to two tests, nor one that another program could not take yet.
+- A container has the CPUs of its quota, not those of its host, and no test is over its budget because the quota was used up. An
+  inline test that sleeps too long is over it on a machine with a single CPU too.
+
 # 0.1.2 (2026-12-23)
 
 - A slow machine, a small board or an emulated one, gives a test as much more time as it is slower. `median_ms` measures as on a
