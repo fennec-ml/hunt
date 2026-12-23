@@ -131,6 +131,7 @@ let desk = {|<nav aria-label="Main"><a href="/orders">Orders</a> <a>No link</a><
 <table><caption>Orders</caption><tr><th>Name<th>Sum<tr><td>Ada<td>12</table><fieldset><legend>Size</legend><label><input type=radio name=s> Small</label></fieldset>|}
 
 let tries = Atomic.make 0
+let asked = Atomic.make 0
 
 let answer (r : Stub.request) =
   let user = cookie r "session" in
@@ -171,6 +172,8 @@ let answer (r : Stub.request) =
   | "GET", "/logout" -> redirect "/" ~headers:[ ("Set-Cookie", "session=; Path=/; Max-Age=0") ]
   | "GET", "/events" -> Stub.stream ~every:0.02 ~headers:[ ("Content-Type", "text/event-stream") ] [ "event: tick\ndata: 1\n"; "\ndata: 2\n\n"; "data: 3\n\n" ]
   | "GET", "/later" -> if Atomic.fetch_and_add tries 1 < 3 then Stub.reply ~status:503 "" else Stub.reply "done"
+  | "GET", "/ask" -> Atomic.incr asked; Stub.reply ""
+  | "GET", "/asked" -> Stub.reply (string_of_int (Atomic.get asked))
   | "GET", "/slow" -> Stub.after 3600. (Stub.reply "slow")
   | "GET", "/hang-up" -> Stub.hang_up
   | _, "/echo" -> Stub.reply ~headers:[ ("X-Method", r.meth); ("Content-Type", "text/plain") ] r.body

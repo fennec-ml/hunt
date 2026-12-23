@@ -16,6 +16,7 @@ module Context = struct
     browser : Cdp.t;
     id : J.t;
     origins : (string, unit) Hashtbl.t;  (* where its pages have been since the last wipe *)
+    mutable pages : (string * Cdp.t) list;  (* those of the tests, by their targets *)
     mutable spoilt : bool;
     mutable expecting : ([ `Page of Cdp.t * string | `Address of string ] -> unit) option;  (* a test waits for a page that these open *)
   }
@@ -58,14 +59,23 @@ module Context = struct
   let downloads c how = ignore (Cdp.call c.browser "Browser.setDownloadBehavior" ([ ("browserContextId", c.id) ] @ how))
 
   let create browser =
-    let c = { browser; id = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" []); origins = Hashtbl.create 4; spoilt = false; expecting = None } in
+    let c = { browser; id = Cdp.field "browserContextId" (Cdp.call browser "Target.createBrowserContext" []); origins = Hashtbl.create 4; pages = []; spoilt = false; expecting = None } in
     Hashtbl.replace known c.id c;
     downloads c [ ("behavior", `String "deny") ];
     c
 
+  (* After this nothing of the page runs any more. One that closed itself is not known to the browser, and has ended too. *)
+  let close c (target, page) =
+    (try ignore (Cdp.call c.browser "Target.closeTarget" [ ("targetId", `String target) ]) with Cdp.Protocol_error _ -> ());
+    match Limit.within 5. (fun () -> Cdp.await_over page) with
+    | Ok () -> c.pages <- List.remove_assoc target c.pages
+    | Error slow -> Cdp.fail "the last test's page does not close%s" slow
+
+  (* A hidden tab does not go with its context: it would run on, and a minute later the browser would end because of it. *)
   let dispose c =
     hold c false;
     Hashtbl.remove known c.id;
+    List.iter (close c) c.pages;
     ignore (Cdp.call c.browser "Target.disposeBrowserContext" [ ("browserContextId", c.id) ])
 end
 
@@ -651,6 +661,7 @@ and adopt ~headed (home : Context.t) (page : Cdp.t) target =
       dialogs = []; notes = []; size = (1280, 800); media = []; intercepts = Intercept.none; going = false; held = None; back = None;
       open_another = (fun () -> create ~headed (Context.create home.browser)) }
   in
+  home.pages <- (target, page) :: home.pages;
   let main p = Cdp.field "frameId" p = `String target in
   (* listen first, then switch the events on: the first ones count *)
   Cdp.on page "Runtime.executionContextCreated" (fun p ->
@@ -744,9 +755,6 @@ let wipe t =
 let renew last =
   let t = create ~headed:false last.home in
   close_siblings last;
-  ignore (Cdp.call last.home.browser "Target.closeTarget" [ ("targetId", str last.target) ]);
-  (match Limit.within 5. (fun () -> Cdp.await_over last.page) with
-   | Ok () -> ()
-   | Error slow -> Cdp.fail "the last test's page does not close%s" slow);
+  Context.close last.home (last.target, last.page);
   wipe t;
   t

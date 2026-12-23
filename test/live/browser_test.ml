@@ -181,6 +181,17 @@ let%browser "a page that opens another" = fun page -> nothing_is_left page; igno
 let%browser "nor by that" = nothing_is_left
 let%browser "nor in the end" = nothing_is_left
 
+(* A page that asks without an end, and after its test not once more, in the time that a hundred questions take here. *)
+let%browser "a second page that never stops" = fun page ->
+  another page |> goto "/" |> eval "(async () => { for (;;) await fetch('/ask') })(), 0" |> expect_js "fetch('/asked').then(async (r) => await r.text() > 0)" |> ignore
+
+let%browser "stops with its test" = fun page ->
+  page |> goto "/"
+  |> expect_js {|(async () => {
+       const asked = async () => (await fetch("/asked")).text(), before = await asked();
+       for (let i = 0; i < 100; i++) await asked();
+       return await asked() === before })()|} |> ignore
+
 let%browser "what a page shows before the answer" = fun page ->
   let page = page |> goto "/counter" |> expect_text "#open" "open" in
   page |> unanswered (fun page -> page |> click "button=Pay" |> said "Paying" |> expect_disabled "button=Pay") |> said "Paid: pay 12"
