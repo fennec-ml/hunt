@@ -1,5 +1,18 @@
 (** Where this process sits in a dune workspace, and the files around it. *)
 
+type place = {
+  workspace : string;
+  root : string;  (** the build folder *)
+  context : string;  (** [root/default], or that of a sandbox *)
+  dir : string;  (** from there, as from the workspace *)
+}
+
+(** What the current folder says of that, and what dune has [told]: the workspace, and the context outside of all sandboxes. *)
+val split : ?told:string * string -> string -> place option
+
+(** The folder as it is outside a sandbox: from the workspace if it is in there, [_build/default/test]. *)
+val outside_sandbox : place -> string
+
 (** The build folder ([…/_build]), when dune runs this process. *)
 val root : unit -> string option
 
@@ -9,7 +22,7 @@ val workspace : unit -> string option
 (** The folder in the source tree that this process's build folder mirrors (else the current one). *)
 val source_dir : unit -> string
 
-(** This process's build folder from the workspace, as it is outside a sandbox: [_build/default/test]. *)
+(** {!outside_sandbox} of this process. *)
 val kept_dir : unit -> string option
 
 (** A path given relative to {!source_dir}. *)

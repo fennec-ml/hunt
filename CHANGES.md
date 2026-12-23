@@ -4,6 +4,7 @@
   computer of today, so that a limit in a test holds everywhere.
 - `localhost`, and names that end in `.localhost` or `.test`, are this machine without asking a resolver: a jail or a container
   may have none.
+- dune's build folder can have any name and lie anywhere (`--build-dir`).
 
 # 0.1.1 (2026-12-23)
 

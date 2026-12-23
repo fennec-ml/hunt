@@ -1,36 +1,42 @@
 (* dune runs an action in <workspace>/_build/<context>/<dir>, or in a sandbox below
-   _build/.sandbox/<hash>/<context>/<dir>. Any folder named _build… counts (dune's --build-dir). *)
+   _build/.sandbox/<hash>/<context>/<dir>. The build folder can have any name and place (--build-dir): dune tells its
+   actions where the context and the workspace are. A test program that is started by hand is not told, and goes by a
+   folder named _build…. *)
 
 type place = { workspace : string; root : string; context : string; dir : string }
 
 let ( / ) a b = if a = "" then b else if b = "" then a else a ^ "/" ^ b
+let parent f = match String.rindex_opt f '/' with Some i -> String.sub f 0 i | None -> ""
+let after prefix s = String.sub s (String.length prefix) (String.length s - String.length prefix)
 
-let split cwd =
-  match Text.index_of cwd "/_build" with
-  | None -> None
-  | Some i ->
-    let root_end = Option.value (String.index_from_opt cwd (i + 1) '/') ~default:(String.length cwd) in
-    let root = String.sub cwd 0 root_end in
-    let below = String.split_on_char '/' (String.sub cwd root_end (String.length cwd - root_end)) |> List.filter (( <> ) "") in
+let split ?told cwd =
+  let at workspace root =
+    let below = List.filter (( <> ) "") (String.split_on_char '/' (after root cwd)) in
     let context, dir = match below with ".sandbox" :: hash :: c :: dir -> (".sandbox" / hash / c, dir) | c :: dir -> (c, dir) | [] -> ("", []) in
-    Some { workspace = String.sub cwd 0 i; root; context = root / context; dir = String.concat "/" dir }
+    Some { workspace; root; context = root / context; dir = String.concat "/" dir }
+  in
+  match told with
+  | Some (workspace, context) when String.starts_with ~prefix:(parent context ^ "/") cwd -> at workspace (parent context)
+  | _ ->
+    Option.bind (Text.index_of cwd "/_build") (fun i ->
+        at (String.sub cwd 0 i) (String.sub cwd 0 (Option.value (String.index_from_opt cwd (i + 1) '/') ~default:(String.length cwd))))
 
-let here () = split (Sys.getcwd ())
+let here () =
+  let told = match (Env.get "DUNE_SOURCEROOT", Env.get "INSIDE_DUNE") with Some workspace, Some context -> Some (workspace, context) | _ -> None in
+  split ?told (Sys.getcwd ())
+
 let root () = Option.map (fun p -> p.root) (here ())
 let workspace () = Option.map (fun p -> p.workspace) (here ())
 
-let kept_dir () =
-  Option.map
-    (fun p ->
-      let context = List.nth (List.rev (String.split_on_char '/' p.context)) 0 in
-      let n = String.length p.workspace + 1 in
-      String.sub p.root n (String.length p.root - n) / context / p.dir)
-    (here ())
+let outside_sandbox p =
+  let inside = p.workspace ^ "/" and context = List.nth (List.rev (String.split_on_char '/' p.context)) 0 in
+  (if String.starts_with ~prefix:inside p.root then after inside p.root else p.root) / context / p.dir
+
+let kept_dir () = Option.map outside_sandbox (here ())
 
 let source_dir () = match here () with Some p -> p.workspace / p.dir | None -> Sys.getcwd ()
 
 let is_file f = Sys.file_exists f && not (Sys.is_directory f)
-let parent f = match String.rindex_opt f '/' with Some i -> String.sub f 0 i | None -> ""
 
 (* [file] is relative to the workspace. dune's copy of it, or without dune one of its own suffixes from here. *)
 let find_source file =
