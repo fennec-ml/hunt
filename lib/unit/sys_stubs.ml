@@ -3,7 +3,7 @@
    start-up code would be paid for by everyone. Each stub has a JavaScript twin. *)
 
 external now_ns : unit -> int = "hunt_now_ns" [@@noalloc]
-external cpu_ns : unit -> int = "hunt_cpu_ns" [@@noalloc]
+external usage : unit -> int * int = "hunt_usage" (* nanoseconds of CPU, and how often it paused of its own accord *)
 external runnable_ns : unit -> int = "hunt_runnable_ns" [@@noalloc]
 external isatty_stdout : unit -> bool = "hunt_isatty_stdout"
 external getpid : unit -> int = "hunt_getpid" [@@noalloc]
@@ -20,6 +20,7 @@ external custom_id : Obj.t -> string = "hunt_custom_id"
 (* slots and workers *)
 external cpus : unit -> int = "hunt_cpus"
 external cpu_ticks : unit -> int * int * int = "hunt_cpu_ticks" (* idle, all, of how many CPUs *)
+external throttled : unit -> int = "hunt_throttled"
 external slot_take : int -> int -> bool = "hunt_slot_take"
 external slot_give : int -> int -> unit = "hunt_slot_give"
 external slot_free : int -> int -> bool = "hunt_slot_free"

@@ -1,22 +1,19 @@
 (* A budget judges a test's OWN time: its wall clock without the time its threads waited, runnable, for a
    CPU other processes held (dune runs every library's tests at once). Never less than the CPU it used, never
-   more than the wall clock; what it sleeps still counts.
+   more than the wall clock; what it sleeps still counts. One that never slept has only its CPU time: whatever
+   else went by was such a wait, also where the system does not say so, as for a container without a quota left.
 
    One sample is still noisy (a test moved to an efficiency core), so a passing test over its budget runs
    once more, ALONE, after the rest of its library, and its faster run counts: a slow test is slow twice. *)
 
-type reading = { wall : int; cpu : int; waited : int }
+type reading = { wall : int; cpu : int; pauses : int; waited : int }
 
-let read () = { wall = Sys_stubs.now_ns (); cpu = Sys_stubs.cpu_ns (); waited = Sys_stubs.runnable_ns () }
-
-let own_ms a b =
-  let ms x y = float_of_int (y - x) /. 1e6 in
-  let wall = ms a.wall b.wall in
-  Float.min wall (Float.max (wall -. ms a.waited b.waited) (ms a.cpu b.cpu))
+let read () = let cpu, pauses = Sys_stubs.usage () in { wall = Sys_stubs.now_ns (); cpu; pauses; waited = Sys_stubs.runnable_ns () }
 
 let ms a b = float_of_int (b.wall - a.wall) /. 1e6
-
 let cpu_ms a b = float_of_int (b.cpu - a.cpu) /. 1e6
+let without_waits_ms a b = Float.min (ms a b) (Float.max (ms a b -. (float_of_int (b.waited - a.waited) /. 1e6)) (cpu_ms a b))
+let own_ms a b = if a.pauses >= 0 && b.pauses = a.pauses then Float.min (ms a b) (cpu_ms a b) else without_waits_ms a b
 
 let waited_share a b =
   let waited = b.waited - a.waited and ran = b.cpu - a.cpu in

@@ -7,6 +7,9 @@ val read : unit -> reading
 (** Milliseconds between two readings that this process ran or slept, not waited for a CPU. *)
 val own_ms : reading -> reading -> float
 
+(** The same, but with those waits of which the system says nothing. *)
+val without_waits_ms : reading -> reading -> float
+
 (** Milliseconds on the wall between two readings. *)
 val ms : reading -> reading -> float
 

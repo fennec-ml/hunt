@@ -21,7 +21,7 @@ let or_given f = match given () with Some f -> f | None -> Float.max 1. (f ())
 let glance ?(pieces = 3) () = or_given (fun () -> List.fold_left Float.min infinity (List.init pieces (fun _ -> measured Budget_clock.own_ms (fun _ _ _ -> false))))
 
 (* As much work as the test did: where the system does not say how long a program waited for a CPU, only that waits as long. *)
-let of_own_time ~cpu_ms = or_given (fun () -> measured Budget_clock.own_ms (fun n from now -> n < 3 || (n < 100 && Budget_clock.cpu_ms from now < cpu_ms)))
+let of_own_time ~cpu_ms = or_given (fun () -> measured Budget_clock.without_waits_ms (fun n from now -> n < 3 || (n < 100 && Budget_clock.cpu_ms from now < cpu_ms)))
 
 (* Ten milliseconds of work, for less may go by before others want the CPU, or before a container has had its part. A machine that
    is slow shows it sooner. *)

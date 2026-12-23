@@ -38,13 +38,21 @@ value hunt_now_ns(value unit) {
   return Val_long((intnat)ts.tv_sec * 1000000000 + ts.tv_nsec);
 }
 
-/* this process's CPU time (user + system), in nanoseconds */
-value hunt_cpu_ns(value unit) {
+/* (this process's CPU time (user + system) in nanoseconds, how often this thread gave the CPU away of its own accord, to sleep or to
+   wait for something; -1 where the system does not count that, as macOS) */
+value hunt_usage(value unit) {
   (void)unit;
   struct rusage ru;
-  if (getrusage(RUSAGE_SELF, &ru) != 0) return Val_long(0);
-  intnat us = (intnat)(ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000000 + ru.ru_utime.tv_usec + ru.ru_stime.tv_usec;
-  return Val_long(us * 1000);
+  intnat us = 0, pauses = -1;
+  if (getrusage(RUSAGE_SELF, &ru) == 0)
+    us = (intnat)(ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000000 + ru.ru_utime.tv_usec + ru.ru_stime.tv_usec;
+#ifdef RUSAGE_THREAD
+  if (getrusage(RUSAGE_THREAD, &ru) == 0) pauses = ru.ru_nvcsw;
+#endif
+  value r = caml_alloc_small(2, 0);
+  Field(r, 0) = Val_long(us * 1000);
+  Field(r, 1) = Val_long(pauses);
+  return r;
 }
 
 value hunt_isatty_stdout(value unit) {
@@ -155,6 +163,13 @@ static void look_at_quota(FILE *f, long long *cpus) {
   long long quota, period;
   if (fscanf(f, "%lld %lld", &quota, &period) == 2 && period > 0 && quota < *cpus * period) *cpus = (quota + period - 1) / period;
 }
+
+static void look_at_stops(FILE *f, long long *times) {
+  char line[128];
+  long long n;
+  while (fgets(line, sizeof line, f) != NULL)
+    if (sscanf(line, "nr_throttled %lld", &n) == 1) *times += n;
+}
 #endif
 
 /* those this program may use: a container has a few of the machine's, or a quota of their time */
@@ -213,6 +228,16 @@ value hunt_cpu_ticks(value unit) {
   Field(r, 1) = Val_long((intnat)all);
   Field(r, 2) = Val_long(count);
   return r;
+}
+
+/* how often a container had to stop because its quota of CPU time was used up; 0 where there is none */
+value hunt_throttled(value unit) {
+  (void)unit;
+  long long times = 0;
+#if defined(__linux__)
+  each_cgroup("cpu.stat", look_at_stops, &times);
+#endif
+  return Val_long((intnat)times);
 }
 
 static int slot(value fd, value i, int command, int type) {

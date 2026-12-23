@@ -26,9 +26,9 @@ let free () =
 
 (* ── what the machine has left ── *)
 
-type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int * int }
+type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int * int; mutable throttled : int }
 
-let watch () = { reading = Budget_clock.read (); ticks = Sys_stubs.cpu_ticks () }
+let watch () = { reading = Budget_clock.read (); ticks = Sys_stubs.cpu_ticks (); throttled = Sys_stubs.throttled () }
 
 (* a moment says nothing *)
 let long_enough w = Budget_clock.ms w.reading (Budget_clock.read ()) >= 50.
@@ -46,10 +46,13 @@ let idle ~ours (idle, all, _) (idle', all', count) =
   if all' <= all then ours /. 2. (* it does not say *)
   else Float.min ours (float_of_int (count * (idle' - idle)) /. float_of_int (all' - all))
 
+(* a container that has used up its quota has none, however idle the machine is *)
 let idle_cpus w =
-  let before = w.ticks in
+  let before = w.ticks and more = Sys_stubs.throttled () in
+  let stopped = more > w.throttled in
   w.ticks <- Sys_stubs.cpu_ticks ();
-  idle ~ours:(float_of_int (Lazy.force cpus)) before w.ticks
+  w.throttled <- more;
+  if stopped then 0. else idle ~ours:(float_of_int (Lazy.force cpus)) before w.ticks
 
 let room w = min (free ()) (int_of_float (idle_cpus w))
 

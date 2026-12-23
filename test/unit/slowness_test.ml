@@ -11,3 +11,4 @@ let%test "none is faster than usual" = on_one "0.5" Slowness.glance >= 1. && on_
 let compute ms = let until = Sys.time () +. (ms /. 1000.) in while Sys.time () < until do () done
 
 let%test "median_ms is of a computer of today" = on_one "10" (fun () -> median_ms ~runs:3 (fun () -> compute 5.)) < 2.
+let%test "and of what a function sleeps too [budget 1s: it sleeps]" = on_one "1" (fun () -> median_ms ~runs:3 (fun () -> Unix.sleepf 0.005)) >= 4.
