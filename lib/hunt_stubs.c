@@ -131,7 +131,7 @@ value hunt_spawn(value argv, value env, value cwd, value io, value known) {
   }
   close(gate[1]);
   /* what it could not do, or the end of the pipe: the program has taken over */
-  if (pid > 0 && (heard(tell[0], &why, sizeof why) || raised)) waitpid(pid, NULL, 0);
+  if (pid > 0 && (heard(tell[0], &why, sizeof why) || raised)) while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
   close(tell[0]);
   if (raised) caml_raise(said);
   if (why != 0) unix_error(why, "spawn", Field(argv, 0));

@@ -50,6 +50,13 @@ let%system "a conversation" = fun sb ->
   close_input p;
   check "and Control-D" (wait_exit p () = Unix.WEXITED 0)
 
+let%system "a program that reads late holds up nobody" = fun sb ->
+  let late = spawn sb ~input:Pipe [ "sh"; "-c"; "until [ -f go ]; do sleep 0.01; done; wc -c" ] in
+  Eio.Fiber.both
+    (fun () -> send late (String.make 200_000 'x'); close_input late) (* more than a pipe holds *)
+    (fun () -> write sb "go" (succeed sb [ "echo"; "now" ]));
+  check "all of it" (wait_exit late () = Unix.WEXITED 0 && String.trim (output late) = "200000")
+
 let%system "how long it takes" = fun sb -> check "quick" (median_ms ~runs:3 (fun () -> succeed sb [ "true" ]) < 2000.)
 
 let%system "files" = fun sb ->

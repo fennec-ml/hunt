@@ -43,7 +43,9 @@ let free_port () =
   in
   go 100
 
-let port_open port =
+let rec port_open port =
   let fd = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
-  Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
-  match Unix.connect fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) with () -> true | exception Unix.Unix_error _ -> false
+  match Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> Unix.connect fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port))) with
+  | () -> true
+  | exception Unix.Unix_error (Unix.EINTR, _, _) -> port_open port (* the end of a program is no answer *)
+  | exception Unix.Unix_error _ -> false

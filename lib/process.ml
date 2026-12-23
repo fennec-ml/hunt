@@ -171,14 +171,31 @@ let output t =
    with Sys_error _ | Unix.Unix_error _ -> ());
   t.read
 
-let send t s =
+(* As much as there is room for now, and how far that is. A pipe that has room has it for 512 bytes at least. select knows the first
+   1024 descriptors: to another one we write as it is. *)
+let put fd s from =
+  let room = match Unix.select [] [ fd ] [] 0. with _, ready, _ -> ready <> [] | exception Unix.Unix_error (Unix.EINVAL, _, _) -> true in
+  if room then Some (from + Unix.single_write_substring fd s from (Int.min 512 (String.length s - from))) else None
+
+(* a program may be slow to read, or not read at all: nothing else waits for it *)
+let send ?(within = 30.) t s =
   let gone why = failwith (Printf.sprintf "%s takes no input any more: %s" (String.concat " " t.argv) why) in
-  match t.input with
-  | No_writer -> invalid_arg "hunt: this program was started without anything to send to; say ~input:Pipe or ~input:Terminal"
-  | To_terminal (_, over) when Atomic.get over -> gone "it has ended"
-  | To_pipe fd | To_terminal (fd, _) -> (
-    try ignore (Unix.write_substring fd s 0 (String.length s))
-    with Unix.Unix_error (e, _, _) -> gone (Unix.error_message e))
+  let some from () =
+    match t.input with
+    | No_writer -> invalid_arg "hunt: this program was started without anything to send to; say ~input:Pipe or ~input:Terminal"
+    | To_terminal (_, over) when Atomic.get over -> gone "it has ended"
+    | To_pipe fd | To_terminal (fd, _) -> (
+      match put fd s from with
+      | far -> far
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> None
+      | exception Unix.Unix_error (e, _, _) -> gone (Unix.error_message e))
+  in
+  let rec go from =
+    match Limit.until within (some from) with
+    | Ok far -> if far < String.length s then go far
+    | Error slow -> gone (Printf.sprintf "it has read nothing for %g s%s" within slow)
+  in
+  go 0
 
 (* a person ends their input with Control-D *)
 let close_input t =
@@ -218,5 +235,13 @@ let%test "a program that no signal reaches holds up nothing" =
   let t = { clock = None; pid; argv = [ "sleep"; "3600" ]; log = ""; input = No_writer; status = None; read = "" } in
   let said = Hunt_unit.printed ~errors:true (fun () -> kill ~within:0.001 t) in
   Unix.kill pid Sys.sigkill;
-  ignore (Unix.waitpid [] pid : int * Unix.process_status);
-  Hunt_unit.contains said "sleep 3600" && Hunt_unit.contains said "still there"
+  Limit.until 10. (fun () -> if alive t then None else Some ()) = Ok ()
+  && Hunt_unit.contains said "sleep 3600" && Hunt_unit.contains said "still there"
+
+let%test "nor does one that reads nothing" =
+  let theirs, ours = Unix.pipe ~cloexec:true () in
+  let t = { clock = None; pid = 0; argv = [ "sleep" ]; log = ""; input = To_pipe ours; status = None; read = "" } in
+  Fun.protect ~finally:(fun () -> Unix.close theirs; Unix.close ours) @@ fun () ->
+  match send ~within:0.001 t (String.make 1_000_000 'x') with
+  | () -> false
+  | exception Failure m -> Hunt_unit.contains m "sleep takes no input any more: it has read nothing for 0.001 s"

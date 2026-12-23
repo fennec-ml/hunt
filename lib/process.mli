@@ -42,7 +42,9 @@ val alive : t -> bool
 (** What it printed so far. *)
 val output : t -> string
 
-val send : t -> string -> unit
+(** It may take its time to read this. The text is given up when nothing of it was read for so many seconds (default 30). *)
+val send : ?within:float -> t -> string -> unit
+
 val close_input : t -> unit
 
 (** Signal the program itself. *)

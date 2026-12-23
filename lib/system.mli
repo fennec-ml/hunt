@@ -94,7 +94,8 @@ val spawn : sandbox -> ?at_time:string -> ?env:(string * string) list -> ?cwd:st
       let p = spawn sb ~input:Terminal [ "../bin/tool.exe"; "init" ] in
       wait_output p "Name of the project?";
       send p "dune\n"
-    ]} *)
+    ]}
+    A program that reads nothing for 30 seconds, though there is more than its pipe holds, fails the test. *)
 val send : proc -> string -> unit
 
 (** The time of day goes on by so many seconds, for a program started with [at_time]: what it would do in an hour, if it looks at

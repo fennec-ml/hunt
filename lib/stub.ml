@@ -76,12 +76,7 @@ let listen ?(port = 0) scheme serve =
      when this thread looks again, and it would take that one's callers. A caller of our own ends its wait; if the system has no
      port left for one, the thread waits for the next caller, and nobody for the thread. *)
   let waiting = Thread.create (fun () -> accept (); Unix.close socket) () in
-  t.stop <-
-    (fun () ->
-      let caller = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
-      let told = match Unix.connect caller (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) with () -> true | exception Unix.Unix_error _ -> false in
-      Unix.close caller;
-      if told then Thread.join waiting);
+  t.stop <- (fun () -> if Ambient.port_open port then Thread.join waiting);
   t
 
 let line ic = let l = input_line ic in if String.ends_with ~suffix:"\r" l then String.sub l 0 (String.length l - 1) else l

@@ -128,9 +128,9 @@ value hunt_lock(value fd, value kind, value len) {
   fl.l_whence = SEEK_SET;
   fl.l_start = 0;
   fl.l_len = Long_val(len);
-  int f = Int_val(fd);
+  int f = Int_val(fd), r;
   caml_enter_blocking_section();
-  (void)fcntl(f, k == 0 ? F_SETLK : F_SETLKW, &fl);
+  do r = fcntl(f, k == 0 ? F_SETLK : F_SETLKW, &fl); while (r < 0 && errno == EINTR);
   caml_leave_blocking_section();
   return Val_unit;
 }
