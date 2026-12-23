@@ -1,7 +1,7 @@
 (* A runner that is killed takes everything with it. This runs the runner of these very tests, and kills it. *)
 open Hunt.System
 
-let gone pid = not (System_test.lives pid)
+let gone pid = not (System_test.group_lives pid)
 
 let%system "killed, with nothing left behind" = fun sb ->
   let tmp = dir sb in
@@ -17,5 +17,6 @@ let () =
   if Sys.getenv_opt "HUNT_LEFT" <> None then
     test "one that is killed" (fun sb ->
         let out = Filename.concat (Sys.getenv "TMPDIR") "pid" in
-        ignore (spawn sb [ "sh"; "-c"; Printf.sprintf "echo $$ > %s.new; mv %s.new %s; sleep 3600 & wait" out out out ]);
+        let starts = "i=0; while [ $i != 50 ]; do sleep 3600 & i=$((i+1)); done; wait" in
+        ignore (spawn sb [ "sh"; "-c"; Printf.sprintf "echo $$ > %s.new; mv %s.new %s; %s" out out out starts ]);
         wait_until ~timeout:3600. (fun () -> false))

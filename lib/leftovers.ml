@@ -1,4 +1,5 @@
 external spawn : string array -> string array -> string -> int * int * string * string -> (int -> unit) -> int = "hunt_spawn"
+external end_group : int -> bool = "hunt_end_group"
 
 let programs : (int, unit) Hashtbl.t = Hashtbl.create 8
 let files : (string, unit) Hashtbl.t = Hashtbl.create 8
@@ -9,7 +10,8 @@ let rec delete p =
   | _ -> Unix.unlink p
   | exception Unix.Unix_error (ENOENT, _, _) -> ()
 
-(* It reads +pid and +/path for what there is, -… for what is gone again. The end of its input is the end of the runner. *)
+(* It reads +pid and +/path for what there is, -… for what is gone again. The end of its input is the end of the runner. It kills until
+   nobody is left, as hunt_end_group does: where there is /proc, once is enough. *)
 let script =
   {|nl='
 '
@@ -21,13 +23,13 @@ while read -r l; do
     -*) rest=; for y in $all; do [ "$y" = "$x" ] || rest=$rest$y$nl; done; all=$rest ;;
   esac
 done
-for x in $all; do case $x in /*) ;; *) kill -9 -"$x" ;; esac; done
+for x in $all; do case $x in /*) ;; *) n=0; while kill -9 -"$x" && [ ! -d /proc/self ] && [ $n != 100 ]; do n=$((n+1)); sleep 0.1; done ;; esac; done
 for x in $all; do case $x in /*) n=0; until rm -rf "$x" || [ $n = 30 ]; do n=$((n+1)); sleep 1; done ;; esac; done|}
 
-(* whether that was all: a program may still be writing as it dies *)
+(* whether that was all: a program may still be writing as it dies, or start another *)
 let clean () =
-  Hashtbl.iter (fun pid () -> try Unix.kill (-pid) Sys.sigkill with Unix.Unix_error _ -> ()) programs;
-  Hashtbl.fold (fun file () all -> match delete file with () -> all | exception (Unix.Unix_error _ | Sys_error _) -> false) files true
+  let ended = Hashtbl.fold (fun pid () all -> end_group pid && all) programs true in
+  Hashtbl.fold (fun file () all -> match delete file with () -> all | exception (Unix.Unix_error _ | Sys_error _) -> false) files ended
 
 (* the way to the shell, there from the first thing to look after *)
 let shell =

@@ -7,6 +7,9 @@ val started : int -> unit
 
 val ended : int -> unit
 
+(** Kill it and all it started: whether nobody is left. If not, ask again: one may just have been started, or is not dead yet. *)
+val end_group : int -> bool
+
 (** An empty file or folder of ours, somewhere temporary. *)
 val file : string -> suffix:string -> string
 

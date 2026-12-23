@@ -1,4 +1,4 @@
-/* Start a program in a session of its own, so that one kill(-pid) later reaches everything it started, however deep. */
+/* Start a program in a session of its own, so that kill(-pid) later reaches everything it started, however deep. */
 #define _GNU_SOURCE
 #include <caml/alloc.h>
 #include <caml/callback.h>
@@ -136,4 +136,15 @@ value hunt_spawn(value argv, value env, value cwd, value io, value known) {
   if (raised) caml_raise(said);
   if (why != 0) unix_error(why, "spawn", Field(argv, 0));
   CAMLreturn(Val_long(pid));
+}
+
+/* kill -9 for a program and all that it started -> whether nobody is left. macOS misses one that is being started at this moment, for
+   the signal goes to those who were there before: ask again, until it is so. Linux misses none, and counts the dead too: where no init
+   collects them, as in many a container, they are there for ever. */
+value hunt_end_group(value pid) {
+  int somebody = kill(-Long_val(pid), SIGKILL) == 0;
+#ifdef __linux__
+  somebody = 0;
+#endif
+  return Val_bool(!somebody);
 }

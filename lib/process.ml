@@ -19,8 +19,6 @@ type t = {
   mutable read : string;  (* of the log, so far *)
 }
 
-let kill_group pid signal = try Unix.kill (-pid) signal with Unix.Unix_error _ -> ()
-
 (* the given settings over the inherited ones *)
 let environment extra =
   let name kv = match String.index_opt kv '=' with Some i -> String.sub kv 0 i | None -> kv in
@@ -191,20 +189,22 @@ let close_input t =
 
 let signal t s = if alive t then try Unix.kill t.pid s with Unix.Unix_error _ -> ()
 
-(* What the leader started may outlive it, so the group is killed even when the leader is gone. Nobody can refuse, but a program
-   may be out of reach: nothing else has to wait for its end then. *)
+(* What the leader started may outlive it, so the group is killed even when the leader is gone, until nobody is left. Nobody can
+   refuse, but a program may be out of reach: nothing else has to wait for its end then. *)
 let kill ?(within = 10.) t =
-  kill_group t.pid Sys.sigkill;
-  (match Ambient.protect (fun () -> Limit.until within (fun () -> if alive t then None else Some ())) with
+  let gone () = let nobody = Leftovers.end_group t.pid in if (not (alive t)) && nobody then Some () else None in
+  (match Ambient.protect (fun () -> Limit.until within gone) with
    | Ok () -> Leftovers.ended t.pid
    | Error slow ->
-     prerr_endline (Printf.sprintf "hunt: %s (pid %d) is still there %g s after it was killed%s. Does it run as another user, or wait for a disk?" (String.concat " " t.argv) t.pid within slow));
+     prerr_endline
+       (Printf.sprintf "hunt: %s (pid %d), or what it started, is still there %g s after it was killed%s. Does it run as another user, or wait for a disk?"
+          (String.concat " " t.argv) t.pid within slow));
   Option.iter (fun c -> try Sys.remove c.file with Sys_error _ -> ()) t.clock;
   match t.input with To_pipe _ -> close_input t | _ -> ()
 
 let stop ?(grace = 2.) t =
   if alive t then begin
-    kill_group t.pid Sys.sigterm;
+    (try Unix.kill (-t.pid) Sys.sigterm with Unix.Unix_error _ -> ());
     ignore (Limit.until grace (fun () -> if alive t then None else Some ()) : (unit, string) result)
   end;
   kill t

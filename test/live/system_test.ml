@@ -8,6 +8,17 @@ let zombie pid =
 
 let lives pid = match Unix.kill pid 0 with () -> not (zombie pid) | exception Unix.Unix_error _ -> false
 
+(* and whether anybody does whom a program started, by its pid *)
+let group_lives pid =
+  let one p =
+    match In_channel.with_open_bin (Printf.sprintf "/proc/%s/stat" p) In_channel.input_all with
+    | stat -> Scanf.sscanf (String.sub stat (String.rindex stat ')') 40) ") %c %d %d" (fun state _ group -> group = pid && state <> 'Z')
+    | exception Sys_error _ -> false
+  in
+  match Unix.kill (-pid) 0 with
+  | () -> (not (Sys.file_exists "/proc/self/stat")) || Array.exists one (Sys.readdir "/proc")
+  | exception Unix.Unix_error _ -> false
+
 let%system "a command: its output and how it ended" = fun sb ->
   check "output" (succeed sb [ "sh"; "-c"; "echo out; echo err >&2" ] = "out\nerr\n");
   check "status" ((run_cmd sb [ "sh"; "-c"; "exit 3" ]).status = Unix.WEXITED 3);
@@ -65,6 +76,14 @@ let%system "what it started ends with it" = fun sb ->
   check "alive" (lives child);
   stop p;
   wait_until ~timeout:2. (fun () -> not (lives child))
+
+(* five times, for that takes a moment to hit *)
+let%system "and what is just being started" = fun sb ->
+  let starts = "echo $$; (i=0; while [ $i != 20 ]; do sleep 300 & i=$((i+1)); done) &" in
+  for _ = 1 to 5 do
+    let pid = int_of_string (String.trim (succeed sb [ "sh"; "-c"; starts ])) in
+    wait_until ~timeout:2. (fun () -> not (group_lives pid))
+  done
 
 let%system "a server's life" = fun sb ->
   let port = free_port sb in
