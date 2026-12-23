@@ -10,14 +10,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ocaml: ["5.2", "5.4"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: ${{ matrix.ocaml }}
+          ocaml-compiler: "5.4"
       - run: opam install . --deps-only --with-test
       - run: opam exec -- dune build @default @runtest
         env:
@@ -26,7 +25,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: reports-${{ matrix.os }}-${{ matrix.ocaml }}
+          name: reports-${{ matrix.os }}
           path: reports
 
   lower-bounds:
