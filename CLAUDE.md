@@ -23,6 +23,9 @@ Compare a benchmark only with another run on the same machine, a moment before o
   into the programs it starts. A test may move the time of day, so measure with `Moment.passed`.
 - What must be gone when the runner is, even one that is killed, goes through `lib/leftovers.ml`.
 - Whatever a runner does beside its first thing takes a slot (`lib/unit/slots.ml`): dune runs many runners at once.
-- Every wait has a condition and a limit. No sleeps, no fixed ports, no shell command lines.
+- Every wait has a condition and a limit. No sleeps, no fixed ports, no shell command lines. The limit goes through
+  `lib/limit.ml`, which gives a slow machine more time: do not compare with a clock yourself.
+- A test supposes no speed of the machine and no order of two things that run side by side. What a golden says of a slow
+  machine is set with `HUNT_SLOWNESS`.
 - A failure must be enough to fix the mistake without running it again. `test/output` is a golden of every failure's text.
 - Every public module has an `.mli` with an example in it. One concept per file.

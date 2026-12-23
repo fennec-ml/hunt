@@ -79,7 +79,6 @@ let answers net (u : Url.t) path =
   | exception _ -> false
 
 let wait_ready ~net ~timeout ~process (u : Url.t) ready =
-  let deadline = Hunt_unit.Moment.passed () +. timeout in
   let evidence () = match process with Some p -> "\n" ^ Process.tail (Process.output p) | None -> "" in
   let is_ready () =
     match ready, process with
@@ -87,19 +86,18 @@ let wait_ready ~net ~timeout ~process (u : Url.t) ready =
     | Answers path, _ -> answers net u path
     | (Listening | Prints _), _ -> Http_client.reachable ~net u
   in
-  let rec wait pause =
-    if is_ready () then ()
+  let look () =
+    if is_ready () then Some ()
     else if match process with Some p -> not (Process.alive p) | None -> false then
       failwith
         (Printf.sprintf "the app ended before it was ready%s%s"
            (match Option.bind process Process.status with Some s -> ", with " ^ Process.ending s | None -> "") (evidence ()))
-    else if Hunt_unit.Moment.passed () > deadline then failwith (Printf.sprintf "nothing ready at %s after %.0f s%s" (Url.origin u) timeout (evidence ()))
-    else begin
-      Ambient.sleep pause;
-      wait (Float.min 0.05 (pause *. 1.5))
-    end
+    else None
   in
-  wait 0.002
+  (* the limit is around the look too: a server may take a request and never answer it *)
+  match Limit.within timeout (fun () -> Limit.until infinity look) with
+  | Ok _ -> ()
+  | Error slow -> failwith (Printf.sprintf "nothing ready at %s after %.0f s%s%s" (Url.origin u) timeout slow (evidence ()))
 
 let rec with_instance ?(timeout = 30.) app f =
   Ambient.run @@ fun env ->

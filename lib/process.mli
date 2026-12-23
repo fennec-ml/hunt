@@ -48,11 +48,11 @@ val close_input : t -> unit
 (** Signal the program itself. *)
 val signal : t -> int -> unit
 
-(** Ask the whole session to end, then make it. [sleep] waits without blocking other tests. *)
-val stop : ?grace:float -> sleep:(float -> unit) -> t -> unit
+(** Ask the whole session to end, for [grace] seconds (default 2), then make it. *)
+val stop : ?grace:float -> t -> unit
 
-(** Make the whole session end, now. *)
-val kill : t -> unit
+(** Make the whole session end, now. One that does not within so many seconds (default 10) is left alone, with a word about it. *)
+val kill : ?within:float -> t -> unit
 
 (** The end of a long text. *)
 val tail : ?max:int -> string -> string

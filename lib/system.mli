@@ -16,7 +16,8 @@
     prints the output of its programs.
 
     A command is a list of arguments, never a line for a shell. A relative path to a program is looked for in the
-    current folder, then beside the test program. Nothing waits by sleeping: each wait has a condition and a limit.
+    current folder, then beside the test program. Nothing waits by sleeping: each wait has a condition and a limit, which is as
+    much longer on a slow machine as that is slower.
 
     The files of a runner's tests run side by side, as many as the machine has room for, and the scenarios of one file one after
     another. So take a port from {!free_port}; scenarios that need the same fixed one belong in one file. *)
@@ -113,7 +114,9 @@ val signal : proc -> int -> unit
 (** End it and everything it started: asked first, then killed. *)
 val stop : proc -> unit
 
-(** {1 Waiting} *)
+(** {1 Waiting}
+
+    For [timeout] seconds, 10 or 30 of them by default. *)
 
 val wait_output : proc -> ?timeout:float -> string -> unit
 

@@ -9,8 +9,11 @@ val within : Eio_unix.Stdenv.base -> (unit -> 'a) -> 'a
 (** Wait, letting other tests go on. *)
 val sleep : float -> unit
 
-(** Try again until it stops raising, for [within] seconds (default 5), then raise the last reason. *)
-val eventually : ?within:float -> ?interval:float -> (unit -> 'a) -> 'a
+(** Let other tests go on, without a wait. *)
+val yield : unit -> unit
+
+(** Go through with it although the test was given up, to clean up after it. *)
+val protect : (unit -> 'a) -> 'a
 
 (** A loopback port nothing uses at the moment, and that no connection will be given. *)
 val free_port : unit -> int

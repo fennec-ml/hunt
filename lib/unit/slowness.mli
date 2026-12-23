@@ -7,9 +7,12 @@
     {[ let ready_within s = took () <= s || took () <= s *. Slowness.now () ]}
     [HUNT_SLOWNESS=5] says it instead, for a program under test that was built to be slow. *)
 
-(** Beside a clock on the wall, with all else the machine does: what someone who waits has to reckon with. Takes ten milliseconds,
-    and on a slow machine at most three times what it needs for one. It calls [between] now and then. *)
-val now : ?between:(unit -> unit) -> unit -> float
+(** By the clock on the wall, with all else the machine does: what someone who waits has to reckon with. It works for [during]
+    seconds (default 0.2, and at least three pieces of work of a millisecond each) and calls [between] after each piece. *)
+val now : ?between:(unit -> unit) -> ?during:float -> unit -> float
+
+(** What [HUNT_SLOWNESS] says. *)
+val given : unit -> float option
 
 (** The same for a test's own time ({!Budget}), after one that computed so long. *)
 val of_own_time : cpu_ms:float -> float

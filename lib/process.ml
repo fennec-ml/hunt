@@ -191,24 +191,32 @@ let close_input t =
 
 let signal t s = if alive t then try Unix.kill t.pid s with Unix.Unix_error _ -> ()
 
-let rec wait_until ~deadline ~sleep t =
-  alive t && (Hunt_unit.Moment.passed () < deadline) && (sleep 0.005; wait_until ~deadline ~sleep t)
-
-(* what the leader started may outlive it, so the group is killed even when the leader is gone *)
-let kill t =
+(* What the leader started may outlive it, so the group is killed even when the leader is gone. Nobody can refuse, but a program
+   may be out of reach: nothing else has to wait for its end then. *)
+let kill ?(within = 10.) t =
   kill_group t.pid Sys.sigkill;
-  while alive t do Unix.sleepf 0.001 done;
-  Leftovers.ended t.pid;
+  (match Ambient.protect (fun () -> Limit.until within (fun () -> if alive t then None else Some ())) with
+   | Ok () -> Leftovers.ended t.pid
+   | Error slow ->
+     prerr_endline (Printf.sprintf "hunt: %s (pid %d) is still there %g s after it was killed%s. Does it run as another user, or wait for a disk?" (String.concat " " t.argv) t.pid within slow));
   Option.iter (fun c -> try Sys.remove c.file with Sys_error _ -> ()) t.clock;
   match t.input with To_pipe _ -> close_input t | _ -> ()
 
-let stop ?(grace = 2.) ~sleep t =
+let stop ?(grace = 2.) t =
   if alive t then begin
     kill_group t.pid Sys.sigterm;
-    ignore (wait_until ~deadline:(Hunt_unit.Moment.passed () +. grace) ~sleep t)
+    ignore (Limit.until grace (fun () -> if alive t then None else Some ()) : (unit, string) result)
   end;
   kill t
 
 let tail ?(max = 2000) s =
   let n = String.length s in
   if n <= max then s else "..." ^ String.sub s (n - max) max
+
+let%test "a program that no signal reaches holds up nothing" =
+  let pid = Unix.create_process "sleep" [| "sleep"; "3600" |] Unix.stdin Unix.stdout Unix.stderr in (* without a session of its own *)
+  let t = { clock = None; pid; argv = [ "sleep"; "3600" ]; log = ""; input = No_writer; status = None; read = "" } in
+  let said = Hunt_unit.printed ~errors:true (fun () -> kill ~within:0.001 t) in
+  Unix.kill pid Sys.sigkill;
+  ignore (Unix.waitpid [] pid : int * Unix.process_status);
+  Hunt_unit.contains said "sleep 3600" && Hunt_unit.contains said "still there"

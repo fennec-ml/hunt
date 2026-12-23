@@ -21,7 +21,7 @@ type step = {
 type kind =
   | Assertion           (** a step's condition failed (the last trace step is [Failed _]) *)
   | Errored of string   (** the body raised a non-assertion exception (its message) *)
-  | Timed_out of float  (** the test exceeded its wall-clock budget (seconds) *)
+  | Timed_out of { seconds : float; slow : string }  (** the test exceeded its budget; [slow] is what to say of a slow machine ({!Limit}) *)
 
 (** A test's failure. *)
 type t = {

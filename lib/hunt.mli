@@ -10,6 +10,9 @@
     times at once, {!Clock} is a clock the test moves. {!Websocket} is what {!Http.websocket} opens, {!Stream} what
     {!Http.stream} reads.
 
+    Every wait has a limit, and every limit is for a computer of today. A machine that is slower at the time has as much more:
+    see {!Hunt_unit.Slowness}.
+
     One stanza wires a library's own tests, and one of the same shape a folder of tests against the running program:
     {v
     ; src/dune

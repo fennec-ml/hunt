@@ -151,12 +151,12 @@ module Make (B : Backend.S) = struct
 
   (* tries that came to nothing are not in the report *)
   let repeat step ~until p =
-    let before = !(p.trace) and deadline = p.now () +. p.timeout in
+    let before = !(p.trace) and limit = Limit.start p.timeout in
     let rec go patience =
       p.trace := before;
       match until { (step p) with timeout = Float.min patience p.timeout } with
       | p' -> { p' with timeout = p.timeout }
-      | exception Step_failed when p.now () < deadline -> go (patience *. 1.5)
+      | exception Step_failed when not (Limit.over limit) -> go (patience *. 1.5)
     in
     go 0.2
 

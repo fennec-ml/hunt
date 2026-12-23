@@ -70,7 +70,7 @@ let%golden "an exception between steps" = Failure.render { trace = running; kind
           1  goto "/x"      ok    5ms
         > 2  eval "boom()"  ..
     |}]
-let%golden "out of time" = Failure.render { trace = running; kind = Timed_out 30.; screenshot = None }
+let%golden "out of time" = Failure.render { trace = running; kind = Timed_out { seconds = 30.; slow = "" }; screenshot = None }
   [@@is {|
     timed out: over its budget of 30 s
 

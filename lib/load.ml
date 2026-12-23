@@ -37,20 +37,27 @@ let to_string t =
     t.p99 t.slowest (if t.errors = 0 then "" else Printf.sprintf "; %d failed" t.errors)
 
 let expect ?p50 ?p95 ?p99 ?per_second ?(errors = 0) t =
-  let over name limit got = match limit with Some l when got > l -> [ Printf.sprintf "%s is %.2f ms, over %.2f ms" name got l ] | _ -> [] in
-  let broken =
+  let broken slowness =
+    let slow = Hunt_unit.Slowness.words slowness in
+    let over name limit got = match limit with Some l when got > l *. slowness -> [ Printf.sprintf "%s is %.2f ms, over %.2f ms%s" name got l slow ] | _ -> [] in
     (if t.errors > errors then [ Printf.sprintf "%d calls failed, the first: %s" t.errors (Option.value t.first_error ~default:"") ] else [])
     @ over "p50" p50 t.p50 @ over "p95" p95 t.p95 @ over "p99" p99 t.p99
-    @ match per_second with Some r when t.per_second < r -> [ Printf.sprintf "%.0f per second, under %.0f" t.per_second r ] | _ -> []
+    @ match per_second with Some r when t.per_second *. slowness < r -> [ Printf.sprintf "%.0f per second, under %.0f%s" t.per_second r slow ] | _ -> []
   in
-  if broken <> [] then failwith (String.concat "\n" broken ^ "\n" ^ to_string t)
+  if broken 1. <> [] then
+    match broken (Limit.slowness ()) with [] -> () | l -> failwith (String.concat "\n" l ^ "\n" ^ to_string t)
 
 let%test_unit "percentiles" =
   let t = summarize ~seconds:2. ~errors:0 ~first_error:None (List.init 100 (fun i -> float (100 - i))) in
   Hunt_unit.check_eq "of 1..100" ~expected:(50., 95., 99., 100., 50.) ~got:(t.p50, t.p95, t.p99, t.slowest, t.per_second);
   Hunt_unit.check "of nothing" ((summarize ~seconds:1. ~errors:0 ~first_error:None []).p99 = 0.)
 
-let%test "limits" =
+let%fixture on_one n f = Hunt_unit.with_env [ ("HUNT_SLOWNESS", n) ] f
+
+let%test "limits, wider on a slow machine" =
   let t = summarize ~seconds:1. ~errors:1 ~first_error:(Some "boom") [ 1.; 9. ] in
   expect ~errors:1 ~p50:2. ~per_second:2. t;
-  match expect ~p99:5. t with () -> false | exception Failure m -> Hunt_unit.contains m "boom" && Hunt_unit.contains m "p99 is 9.00 ms"
+  on_one "3" (fun () -> expect ~errors:1 ~p99:5. ~per_second:5. t);
+  match on_one "1" (fun () -> expect ~p99:5. t) with
+  | () -> false
+  | exception Failure m -> Hunt_unit.contains m "boom" && Hunt_unit.contains m "p99 is 9.00 ms, over 5.00 ms"

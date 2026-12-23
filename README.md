@@ -122,7 +122,7 @@ A plain function gives an inline test its surroundings, and takes them back afte
 | `with_files [ ("a.txt", "…") ] f` | A folder of its own. |
 | `printed (fun () -> …)` | What it wrote, C code and started programs included. |
 | `raised (fun () -> …)` | The exception. |
-| `allocated f < 20`, `median_ms f < 3.` | A limit on work. Both hold on a busy machine too. |
+| `allocated f < 20`, `median_ms f < 3.` | A limit on work. Both hold on a busy machine too, and on a slow one. |
 | `lines_with "Printf.eprintf" (files ~ending:".ml" "../src") = []` | A rule about the source. |
 
 ## In the browser
@@ -167,7 +167,9 @@ machine as that is slower. One that needs more says why in its name: `"inflates 
 **Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
 interrupted too, or killed, as dune does in watch mode when the next change comes.
 
-**Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached.
+**Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached. Limits
+are for a computer of today. Before hunt gives up it looks how fast this one is at the moment: a small board, an emulated CPU or
+a container with a tenth of one has as much more time as it is slower, and the failure says so.
 
 ## Many libraries
 
@@ -215,7 +217,7 @@ each failure prints the command that repeats it.
 | `HUNT_INTERNET=1` | Browser tests may reach the internet. |
 | `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
 | `HUNT_BUDGET_MS=100` | Another time budget for inline tests. |
-| `HUNT_SLOWNESS=5` | Take this machine for five times slower than usual, instead of measuring it: for a program that was built to be slow. |
+| `HUNT_SLOWNESS=5` | Budgets and limits five times as long, instead of as this machine is slower: for a program that was built to be slow. |
 | `CHROME=/path` | The browser to use. |
 
 `dune` passes no options on, and does not run again what already passed: `HUNT_COUNT=10000 dune test --force`.

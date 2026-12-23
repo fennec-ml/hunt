@@ -26,8 +26,8 @@ type t = {
     raises counts as an error. [client] wraps each fiber's work, to give it something of its own. *)
 val run : ?clients:int -> ?calls:int -> ?seconds:float -> ?client:((unit -> unit) -> unit) -> (unit -> unit) -> t
 
-(** Fail unless the limits hold: percentiles in milliseconds, a rate, and at most [errors] failures (default 0). They are about
-    this machine with all that runs beside the test, so leave room, or give them where nothing else runs. *)
+(** Fail unless the limits hold: percentiles in milliseconds, a rate, and at most [errors] failures (default 0). They are for a
+    computer of today, and as much wider on a slower one. What else runs beside the test takes its part, so leave room. *)
 val expect : ?p50:float -> ?p95:float -> ?p99:float -> ?per_second:float -> ?errors:int -> t -> unit
 
 val to_string : t -> string

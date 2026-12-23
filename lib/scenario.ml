@@ -19,14 +19,12 @@ let all () = List.rev !registered
 
 let seconds (case : Hunt_unit.case) ~default = if case.budget > 0. then case.budget /. 1000. else default
 
-exception Too_long of float
+exception Too_long of { seconds : float; slow : string }
 
-let limited (w : world) case ~default f =
-  let s = seconds case ~default in
-  match Eio.Time.with_timeout (Eio.Stdenv.clock w.env) s (fun () -> f (); Ok ()) with
-  | Ok () -> ()
-  | Error `Timeout -> raise (Too_long s)
+let limited case ~default f =
+  let seconds = seconds case ~default in
+  match Limit.within seconds f with Ok () -> () | Error slow -> raise (Too_long { seconds; slow })
 
 let explain = function
-  | Too_long s -> Printf.sprintf "still running after %.0f s. If it needs longer, say so in its name: \"... [budget <n>s: <why>]\"" s
+  | Too_long { seconds; slow } -> Printf.sprintf "still running after %.0f s%s. If it needs longer, say so in its name: \"... [budget <n>s: <why>]\"" seconds slow
   | e -> Hunt_unit.describe e

@@ -13,7 +13,7 @@ type step = { index : int; label : string; status : step_status; ms : float; not
 type kind =
   | Assertion          (* a step's condition failed (the last step is [Failed _]) *)
   | Errored of string  (* the body raised a non-assertion exception *)
-  | Timed_out of float (* the test exceeded its wall-clock budget (seconds) *)
+  | Timed_out of { seconds : float; slow : string } (* the test exceeded its budget; what to say of a slow machine *)
 
 type t = {
   trace : step list;         (* executed steps, in order *)
@@ -288,7 +288,7 @@ let render ?(color = false) (f : t) : string =
   (match f.kind with
    | Assertion -> ()
    | Errored e -> List.iter (line b) (String.split_on_char '\n' e); Buffer.add_char b '\n'
-   | Timed_out secs -> line b (c.warn "timed out" ^ Printf.sprintf ": over its budget of %.0f s" secs); Buffer.add_char b '\n');
+   | Timed_out { seconds; slow } -> line b (c.warn "timed out" ^ Printf.sprintf ": over its budget of %.0f s%s" seconds slow); Buffer.add_char b '\n');
   render_trace b ~c f.trace;
   (match List.rev f.trace with
    | { status = Failed (cond, d); _ } :: _ -> render_what b ~c cond d; render_page b ~c d; render_hint b ~c d

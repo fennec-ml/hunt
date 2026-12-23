@@ -101,10 +101,10 @@ let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance opt
     let screenshot = Option.bind w.options.screenshots (fun dir -> Option.bind (Cdp_backend.screenshot backend) (fun png -> Result.to_option (Picture.save ~dir ~name:case.name png))) in
     Some { Failure.trace = List.rev !trace; kind; screenshot }
   in
-  match Scenario.limited w case ~default:30. (fun () -> Http.beside w app (fun () -> body (page ()))) with
+  match Scenario.limited case ~default:30. (fun () -> Http.beside w app (fun () -> body (page ()))) with
   | () -> None
   | exception Step_failed -> failed Assertion
-  | exception Scenario.Too_long s -> failed (Timed_out s)
+  | exception Scenario.Too_long { seconds; slow } -> failed (Timed_out { seconds; slow })
   | exception ((Eio.Cancel.Cancelled _ | Hunt_unit.Skipped _) as e) -> raise e
   | exception e -> failed (Errored (Scenario.explain e))
 

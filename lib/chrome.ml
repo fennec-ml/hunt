@@ -54,23 +54,20 @@ let launch ~sw ~(env : Eio_unix.Stdenv.base) ~headed ~internet () =
   Eio.Switch.on_release sw (fun () ->
       Process.kill process;
       (* a helper of the browser may still be writing as it dies *)
-      let rec remove tries = try Leftovers.remove profile with Unix.Unix_error _ | Sys_error _ -> if tries > 0 then (Unix.sleepf 0.02; remove (tries - 1)) in
-      remove 20);
+      let remove () = match Leftovers.remove profile with () -> Some () | exception (Unix.Unix_error _ | Sys_error _) -> None in
+      ignore (Limit.until 2. remove : (unit, string) result));
   (* two lines, written when the browser is ready: the port, and where to connect *)
   let ready () =
     match String.split_on_char '\n' (Hunt_unit.Build.read (Filename.concat profile "DevToolsActivePort")) with
     | port :: path :: _ when path <> "" -> Option.map (fun port -> (port, String.trim path)) (int_of_string_opt (String.trim port))
     | _ | (exception Sys_error _) -> None
   in
-  let deadline = Hunt_unit.Moment.passed () +. 30. in
-  let rec wait () =
+  let rec connect () =
     match ready () with
-    | Some r -> r
-    | None ->
-      if not (Process.alive process) then raise (No_browser (Printf.sprintf "%s ended at once:\n%s" binary (Process.tail (Process.output process))));
-      if Hunt_unit.Moment.passed () > deadline then raise (No_browser (binary ^ " was not ready after 30 s"));
-      Ambient.sleep 0.005;
-      wait ()
+    | Some (port, path) -> Cdp.connect ~sw ~net:(Eio.Stdenv.net env) ~port ~path
+    | None when not (Process.alive process) -> raise (No_browser (Printf.sprintf "%s ended at once:\n%s" binary (Process.tail (Process.output process))))
+    | None -> Ambient.sleep 0.005; connect ()
   in
-  let port, path = wait () in
-  Cdp.connect ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) ~port ~path
+  match Limit.within 30. connect with
+  | Ok browser -> browser
+  | Error slow -> raise (No_browser (Printf.sprintf "%s was not ready after 30 s%s" binary slow))

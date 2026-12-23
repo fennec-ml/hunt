@@ -23,10 +23,10 @@ let glance ?(pieces = 3) () = or_given (fun () -> List.fold_left Float.min infin
 (* As much work as the test did: where the system does not say how long a program waited for a CPU, only that waits as long. *)
 let of_own_time ~cpu_ms = or_given (fun () -> measured Budget_clock.without_waits_ms (fun n from now -> n < 3 || (n < 100 && Budget_clock.cpu_ms from now < cpu_ms)))
 
-(* Ten milliseconds of work, for less may go by before others want the CPU, or before a container has had its part. A machine that
-   is slow shows it sooner. *)
-let now ?between () =
-  let f = or_given (fun () -> measured Budget_clock.ms ?between (fun n from now -> n < 3 || (n < 12 && Budget_clock.ms from now < 200.))) in
+(* Work without a pause, for only that shows what others leave of the CPU, and a container's quota of it: who works a little now
+   and then is served at once. *)
+let now ?between ?(during = 0.2) () =
+  let f = or_given (fun () -> measured Budget_clock.ms ?between (fun n from now -> n < 3 || Budget_clock.ms from now < during *. 1000.)) in
   if f < 1.5 then 1. else f
 
 let words f = if f < 1.5 then "" else Printf.sprintf " (this machine is %.0f times slower than usual)" f

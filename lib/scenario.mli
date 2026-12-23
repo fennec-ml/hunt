@@ -19,11 +19,11 @@ val add :
 
 val all : unit -> t list
 
-(** The test ran past its budget, in seconds. *)
-exception Too_long of float
+(** The test ran past its budget; [slow] is what to say of a slow machine ({!Limit}). *)
+exception Too_long of { seconds : float; slow : string }
 
 (** Run within the budget in the test's name, else [default] seconds. *)
-val limited : world -> Hunt_unit.case -> default:float -> (unit -> unit) -> unit
+val limited : Hunt_unit.case -> default:float -> (unit -> unit) -> unit
 
 (** {!Hunt_unit.describe}, and what {!limited} raises. *)
 val explain : exn -> string

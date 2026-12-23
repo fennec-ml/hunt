@@ -31,39 +31,39 @@ let send ?(binary = false) t s =
   with Eio.Io _ -> failwith "the connection is closed, nothing can be sent"
 
 (* what ended the connection is the answer to every later question too *)
-let next ~within t =
+let next limit t =
   match t.over with
-  | Some e -> Some e
+  | Some e -> Ok e
   | None ->
-    let e = Eio.Fiber.first (fun () -> Some (Eio.Stream.take t.events)) (fun () -> Eio_unix.sleep within; None) in
-    (match e with Some (Closed _ | Failed _) -> t.over <- e | _ -> ());
+    let e = Limit.before limit (fun () -> Eio.Stream.take t.events) in
+    (match e with Ok ((Closed _ | Failed _) as e) -> t.over <- Some e | _ -> ());
     e
 
 let because code reason = Printf.sprintf "%d%s" code (if reason = "" then "" else ", " ^ reason)
 let broke m = failwith ("the server broke the WebSocket protocol: " ^ m)
 
 let receive ?(within = 5.) t =
-  match next ~within t with
-  | Some (Message s) -> s
-  | Some (Closed (code, reason)) -> failwith (Printf.sprintf "no message: the server closed the connection (%s)" (because code reason))
-  | Some (Failed m) -> broke m
-  | None -> failwith (Printf.sprintf "no message arrived within %g s" within)
+  match next (Limit.start within) t with
+  | Ok (Message s) -> s
+  | Ok (Closed (code, reason)) -> failwith (Printf.sprintf "no message: the server closed the connection (%s)" (because code reason))
+  | Ok (Failed m) -> broke m
+  | Error slow -> failwith (Printf.sprintf "no message arrived within %g s%s" within slow)
 
 let quiet ?(during = 0.1) t =
-  match next ~within:during t with
-  | None -> ()
-  | Some (Message s) -> failwith ("a message arrived, and none should have: " ^ Expect.preview s)
-  | Some (Closed (code, reason)) -> failwith (Printf.sprintf "the server closed the connection (%s)" (because code reason))
-  | Some (Failed m) -> broke m
+  match next (Limit.start during) t with
+  | Error _ -> ()
+  | Ok (Message s) -> failwith ("a message arrived, and none should have: " ^ Expect.preview s)
+  | Ok (Closed (code, reason)) -> failwith (Printf.sprintf "the server closed the connection (%s)" (because code reason))
+  | Ok (Failed m) -> broke m
 
 let closed ?(within = 5.) t =
-  let deadline = Hunt_unit.Moment.passed () +. within in
+  let limit = Limit.start within in
   let rec wait () =
-    match next ~within:(Float.max 0. (deadline -. Hunt_unit.Moment.passed ())) t with
-    | Some (Message _) -> wait ()
-    | Some (Closed (code, reason)) -> (code, reason)
-    | Some (Failed m) -> broke m
-    | None -> failwith (Printf.sprintf "the server did not close the connection within %g s" within)
+    match next limit t with
+    | Ok (Message _) -> wait ()
+    | Ok (Closed (code, reason)) -> (code, reason)
+    | Ok (Failed m) -> broke m
+    | Error slow -> failwith (Printf.sprintf "the server did not close the connection within %g s%s" within slow)
   in
   wait ()
 

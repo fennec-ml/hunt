@@ -26,7 +26,6 @@ type t = {
 and connection = {
   sw : Eio.Switch.t;
   writer : Ws_wire.writer;
-  clock : float Eio.Time.clock_ty Eio.Resource.t;
   mutable id : int;
   pending : (int, (J.t, string) result Eio.Promise.u) Hashtbl.t;
   sessions : (string, t) Hashtbl.t;
@@ -58,9 +57,9 @@ let deliver connection message =
     if event = "Target.detachedFromTarget" then Option.iter end_session (session params)
     else Option.iter (fun t -> Option.iter (fun handle -> handle params) (Hashtbl.find_opt t.handlers event)) (session message)
 
-let connect ~sw ~net ~clock ~port ~path =
+let connect ~sw ~net ~port ~path =
   let _, writer, reader = Ws_wire.open_ ~sw ~net (Url.parse (Printf.sprintf "ws://127.0.0.1:%d%s" port path)) in
-  let connection = { sw; writer; clock; id = 0; pending = Hashtbl.create 32; sessions = Hashtbl.create 32 } in
+  let connection = { sw; writer; id = 0; pending = Hashtbl.create 32; sessions = Hashtbl.create 32 } in
   let browser = open_session connection "" in
   let rec listen () =
     match Ws_wire.read ~take:(fun n -> Eio.Buf_read.take n reader) ~masked:false ~control:ignore with
@@ -88,10 +87,10 @@ let send ?(timeout = 15.) t name args =
   (* a page that is closed does not answer any more *)
   let asked () = Eio.Fiber.first (fun () -> Eio.Promise.await answer) (fun () -> Eio.Promise.await (fst t.over); Eio.Fiber.yield (); Error "the page was closed") in
   fun () ->
-    match Fun.protect ~finally:(fun () -> Hashtbl.remove c.pending id) (fun () -> Eio.Time.with_timeout c.clock timeout (fun () -> Ok (asked ()))) with
+    match Fun.protect ~finally:(fun () -> Hashtbl.remove c.pending id) (fun () -> Limit.within timeout asked) with
     | Ok (Ok r) -> r
     | Ok (Error e) -> fail "%s: %s" name e
-    | Error `Timeout -> fail "%s: no answer from the browser within %.0f s" name timeout
+    | Error slow -> fail "%s: no answer from the browser within %.0f s%s" name timeout slow
 
 (* A page can be held at its very start. It carries out what it was told before it does anything of its own, but a page that
    does not run may not answer either: orders are only sent, and the first question lets it go. *)

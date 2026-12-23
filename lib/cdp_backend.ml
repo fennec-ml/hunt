@@ -82,7 +82,6 @@ type time = Real | Stopped of { ms : float; script : unit -> J.t } | Moved of { 
 
 type t = {
   page : Cdp.t;
-  clock : float Eio.Time.clock_ty Eio.Resource.t;
   target : string;
   mutable context : int option;  (* the main frame's current script context; None while a navigation replaces it *)
   arrived : Eio.Condition.t;  (* a context did *)
@@ -114,9 +113,9 @@ let str s : J.t = `String s
 let await_context t =
   Cdp.release t.page;
   let rec wait () = match t.context with Some c -> c | None -> Eio.Condition.await_no_mutex t.arrived; wait () in
-  match Eio.Time.with_timeout t.clock 5. (fun () -> Ok (wait ())) with
+  match Limit.within 5. wait with
   | Ok c -> c
-  | Error `Timeout -> Cdp.fail "the page has no script context (is it still loading?)"
+  | Error slow -> Cdp.fail "the page has no script context (is it still loading?)%s" slow
 
 let evaluate ?timeout t context expr =
   let r =
@@ -193,29 +192,40 @@ let diag selector j =
     ~url:(string "url") ~ready:(string "ready") ~logs:(list "logs" text_of)
     (reason (string "reason") (Cdp.field "arg" j))
 
-(* the page's own timer ends the wait, since it can say why; this side's limit is for a page that no longer answers *)
-let until t selector ~timeout expr =
-  match ask ~timeout:(timeout +. 5.) t (expr (int_of_float (Float.max 0. timeout *. 1000.))) with
-  | r -> if Cdp.field "ok" r = `Bool true then Ok r else Error (diag selector (Cdp.field "diag" r))
-  | exception Cdp.Protocol_error m -> failed (Backend_error m)
-
-let wait t cond ~timeout =
-  Result.map ignore (until t (Cond.selector cond) ~timeout (Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec cond))))
-
-(* ── acting ── *)
-
 let note t s = t.notes <- s :: t.notes
 let notes t = let l = List.rev t.notes in t.notes <- []; l
 
+(* the report says it of a slow machine, which had more time than the step was given *)
+let mention t slow = if slow <> "" then note t (String.trim slow)
+let over t limit = Limit.over limit && (mention t (Limit.words limit); true)
+let within t timeout f = Result.map_error (mention t) (Limit.within timeout f)
+
+(* The page's own timer ends the wait, since it can say why; this side's limit is for a page that no longer answers. On a slow
+   machine the page is asked again for as long as that has left. *)
+let rec until t selector ~limit expr =
+  let left = Limit.left limit in
+  match ask ~timeout:(left +. 5.) t (expr (int_of_float (left *. 1000.))) with
+  | r when Cdp.field "ok" r = `Bool true -> Ok r
+  | r -> if Cdp.field "late" r = `Bool true && not (over t limit) then until t selector ~limit expr else Error (diag selector (Cdp.field "diag" r))
+  | exception Cdp.Protocol_error m -> failed (Backend_error m)
+
+let wait_for t cond ~limit = Result.map ignore (until t (Cond.selector cond) ~limit (Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec cond))))
+let wait t cond ~timeout = wait_for t cond ~limit:(Limit.start timeout)
+
+(* ── acting ── *)
+
 (* where the mouse has to be, once the element can be used *)
-let aim t selector ~timeout = until t (Some selector) ~timeout (fun ms -> js "aim" [ str selector; `Int ms ])
+let aim t selector ~limit = until t (Some selector) ~limit (fun ms -> js "aim" [ str selector; `Int ms ])
 
 let mouse t kind at more () =
   Cdp.tell t.page "Input.dispatchMouseEvent" ([ ("type", str kind); ("x", Cdp.field "x" at); ("y", Cdp.field "y" at) ] @ more)
 
+(* it was somewhere else each time the mouse came *)
+let missed selector = Error (Diag.make ~selector:(Some selector) Moving)
+
 (* the browser takes events in the order they are sent, so none has to wait for the one before *)
-let rec click t ~selector ~right ~times ~holding ~deadline =
-  Result.bind (aim t selector ~timeout:(deadline -. Hunt_unit.Moment.passed ())) @@ fun r ->
+let rec click t ~selector ~right ~times ~holding ~limit =
+  Result.bind (aim t selector ~limit) @@ fun r ->
   let at = Cdp.field "at" r in
   let held = [ ("modifiers", `Int holding) ] in
   let press n =
@@ -223,19 +233,19 @@ let rec click t ~selector ~right ~times ~holding ~deadline =
     [ mouse t "mousePressed" at button; mouse t "mouseReleased" at button ]
   in
   Eio.Fiber.all (mouse t "mouseMoved" at held :: List.concat (List.init times (fun i -> press (i + 1))));
-  if act t (js "landed" []) = `Bool false && Hunt_unit.Moment.passed () < deadline then click t ~selector ~right ~times ~holding ~deadline
+  if act t (js "landed" []) = `Bool false then if over t limit then missed selector else click t ~selector ~right ~times ~holding ~limit
   else begin
     (match Cdp.field "of" r with `Int n when n > 1 -> note t (Printf.sprintf "%d match; it was the first that can be seen" n) | _ -> ());
     Ok ()
   end
 
 (* the button goes down like that of a click, and stays there *)
-let rec hold t ~selector ~deadline =
-  Result.bind (aim t selector ~timeout:(deadline -. Hunt_unit.Moment.passed ())) @@ fun r ->
+let rec hold t ~selector ~limit =
+  Result.bind (aim t selector ~limit) @@ fun r ->
   let at = Cdp.field "at" r and button = [ ("button", str "left"); ("clickCount", `Int 1) ] in
   Eio.Fiber.all [ mouse t "mouseMoved" at []; mouse t "mousePressed" at button ];
   t.held <- Some at;
-  if act t (js "landed" []) = `Bool false && Hunt_unit.Moment.passed () < deadline then (release t; hold t ~selector ~deadline) else Ok ()
+  if act t (js "landed" []) = `Bool false then (release t; if over t limit then missed selector else hold t ~selector ~limit) else Ok ()
 
 and release t =
   let up at = try mouse t "mouseReleased" at [ ("button", str "left"); ("clickCount", `Int 1) ] () with Cdp.Protocol_error _ -> () in
@@ -261,10 +271,9 @@ let refusal selector r value : (unit, Diag.t) result =
   | _ -> Ok ()
 
 let act t ~selector (action : Action.t) ~timeout =
-  let deadline = Hunt_unit.Moment.passed () +. timeout in
-  let left () = deadline -. Hunt_unit.Moment.passed () in
+  let limit = Limit.start timeout in
   let ( let* ) = Result.bind in
-  let ready () = wait t (Action.needs selector action) ~timeout in
+  let ready () = wait_for t (Action.needs selector action) ~limit in
   let on_page name args = ignore (act t (js name (str selector :: args))); Ok () in
   match action with
   | Click { right; times; holding } ->
@@ -273,11 +282,11 @@ let act t ~selector (action : Action.t) ~timeout =
       | None -> 0
       | Some k -> ( match Keys.modifier k with Some bit -> bit | None -> failwith (Printf.sprintf "~holding is Shift, Control, Alt, Meta or Mod, not %S" k))
     in
-    click t ~selector ~right ~times ~holding ~deadline
-  | Hold -> hold t ~selector ~deadline
+    click t ~selector ~right ~times ~holding ~limit
+  | Hold -> hold t ~selector ~limit
   | Paste text -> let* () = ready () in let* () = on_page "focus" [] in on_page "paste" [ str text ]
   | Hover ->
-    let* r = until t (Some selector) ~timeout (fun ms -> Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec (Actionable selector))) ms) in
+    let* r = until t (Some selector) ~limit (fun ms -> Printf.sprintf "__hunt.wait(%s,%d)" (J.to_string (spec (Actionable selector))) ms) in
     mouse t "mouseMoved" (Cdp.field "at" r) [] ();
     Ok ()
   | Fill value -> let* () = ready () in refusal selector (act t (js "fill" [ str selector; str value ])) value
@@ -295,7 +304,7 @@ let act t ~selector (action : Action.t) ~timeout =
   | Check on ->
     let* () = ready () in
     if ask t (js "isChecked" [ str selector ]) = `Bool on then Ok ()
-    else let* () = click t ~selector ~right:false ~times:1 ~holding:0 ~deadline in wait t (Checked (selector, on)) ~timeout:(left ())
+    else let* () = click t ~selector ~right:false ~times:1 ~holding:0 ~limit in wait_for t (Checked (selector, on)) ~limit
   | Focus -> let* () = ready () in on_page "focus" []
   | Blur -> let* () = ready () in on_page "blur" []
   | Scroll -> let* () = ready () in on_page "scrollTo" []
@@ -304,7 +313,7 @@ let act t ~selector (action : Action.t) ~timeout =
     on_page "upload" [ `List (List.map (fun (f : Action.file) -> `List [ str f.filename; str f.content_type; str (Base64.encode_string f.data) ]) files) ]
   | Drag onto -> (
     let* () = ready () in
-    let* () = wait t (Visible onto) ~timeout:(left ()) in
+    let* () = wait_for t (Visible onto) ~limit in
     match act t (js "drag" [ str selector; str onto ]) with
     | `Assoc _ as path ->
       let from = Cdp.field "from" path and into = Cdp.field "to" path in
@@ -339,9 +348,9 @@ let navigate t ~url ~timeout =
       else begin
         let loaded, resolve = Eio.Promise.create () in
         Hashtbl.replace t.waiting loader resolve;
-        match Eio.Time.with_timeout t.clock timeout (fun () -> Ok (Eio.Promise.await loaded)) with
+        match within t timeout (fun () -> Eio.Promise.await loaded) with
         | Ok () -> Ok ()
-        | Error `Timeout -> Hashtbl.remove t.waiting loader; failed Nav_timeout
+        | Error () -> Hashtbl.remove t.waiting loader; failed Nav_timeout
       end
     | _ -> Ok () (* the same document: only the #fragment changed *))
 
@@ -351,9 +360,9 @@ let move t how ~timeout =
   let over, resolve = Eio.Promise.create () in
   let go name args =
     t.moved <- Some resolve;
-    match Eio.Time.with_timeout t.clock timeout (fun () -> Cdp.tell t.page name args; Ok (Eio.Promise.await over)) with
+    match within t timeout (fun () -> Cdp.tell t.page name args; Eio.Promise.await over) with
     | Ok () -> Ok ()
-    | Error `Timeout -> t.moved <- None; failed Nav_timeout
+    | Error () -> t.moved <- None; failed Nav_timeout
     | exception Cdp.Protocol_error m -> t.moved <- None; failed (Backend_error m)
   in
   match how with
@@ -384,12 +393,11 @@ let answer t event =
   Cdp.meanwhile t.page (fun () -> Cdp.tell t.page "Page.handleJavaScriptDialog" [ ("accept", `Bool yes); ("promptText", str t.typing) ]);
   Eio.Condition.broadcast t.arrived
 
-let within t timeout f what =
-  match Eio.Time.with_timeout t.clock timeout (fun () -> Ok (f ())) with Ok r -> Ok r | Error `Timeout -> failed (Nothing_came (what ()))
+let awaited t timeout f what = match within t timeout f with Ok r -> Ok r | Error () -> failed (Nothing_came (what ()))
 
 let dialog t text ~timeout =
   let rec look () = if not (List.exists (fun m -> Hunt_unit.contains m text) t.dialogs) then (Eio.Condition.await_no_mutex t.arrived; look ()) in
-  within t timeout look (fun () ->
+  awaited t timeout look (fun () ->
       match t.dialogs with [] -> "no dialog appeared" | l -> "no such dialog; there was " ^ String.concat ", " (List.rev_map (Printf.sprintf "%S") l))
 
 (* ── what a page downloads ── *)
@@ -408,7 +416,7 @@ let downloading t =
   Context.downloads t.home [ ("behavior", str "allowAndName"); ("downloadPath", str dir); ("eventsEnabled", `Bool true) ];
   fun ~timeout ->
     Fun.protect ~finally:(fun () -> t.downloading <- None; Context.downloads t.home [ ("behavior", str "deny") ]; Leftovers.remove dir) @@ fun () ->
-    within t timeout (fun () -> Eio.Promise.await done_) (fun () -> if !name = "" then "nothing was downloaded" else !name ^ " did not arrive in time")
+    awaited t timeout (fun () -> Eio.Promise.await done_) (fun () -> if !name = "" then "nothing was downloaded" else !name ^ " did not arrive in time")
     |> Result.map (fun guid -> { Action.filename = !name; content_type = ""; data = Hunt_unit.Build.read (Filename.concat dir guid) })
 
 (* ── the world around the page ── *)
@@ -531,7 +539,7 @@ let intercept t address answer =
 
 let decide t event =
   let name, args =
-    try Intercept.decide t.intercepts ~sleep:(Eio.Time.sleep t.clock) event
+    try Intercept.decide t.intercepts ~sleep:Ambient.sleep event
     with e when (match e with Eio.Cancel.Cancelled _ -> false | _ -> true) ->
       note t ("intercept raised: " ^ Hunt_unit.describe e);
       ("Fetch.failRequest", [ ("requestId", Cdp.field "requestId" event); ("errorReason", str "Failed") ])
@@ -601,13 +609,13 @@ let capture t clip =
 let screenshot t = try Some (capture t `Null) with Cdp.Protocol_error _ -> None
 
 let picture t ~selector ~full ~hiding ~timeout =
-  let deadline = Hunt_unit.Moment.passed () +. timeout in
+  let limit = Limit.start timeout in
   let take () = capture t (ask t (js "still" (`Bool full :: List.map (function Some s -> str s | None -> `Null) [ selector; hiding ]))) in
   let rec settle before =
     let now = take () in
     if String.equal before now then Ok now
-    else if Hunt_unit.Moment.passed () > deadline then Error (Printf.sprintf "the page kept changing for %.0f s; there is no picture to compare" timeout)
-    else (Eio.Time.sleep t.clock 0.03; settle now)
+    else if Limit.over limit then Error (Printf.sprintf "the page kept changing for %.0f s%s; there is no picture to compare" timeout (Limit.words limit))
+    else (Limit.rest limit 0.03; settle now)
   in
   match settle (take ()) with
   | r -> ignore (ask t (js "unfrozen" [])); r
@@ -638,7 +646,7 @@ let rec create ~headed (home : Context.t) =
 
 and adopt ~headed (home : Context.t) (page : Cdp.t) target =
   let t =
-    { page; clock = page.connection.clock; target; context = None; arrived = Eio.Condition.create (); loaded = Hashtbl.create 8;
+    { page; target; context = None; arrived = Eio.Condition.create (); loaded = Hashtbl.create 8;
       waiting = Hashtbl.create 8; home; time = Real; siblings = []; moved = None; downloading = None; yes = false; typing = "";
       dialogs = []; notes = []; size = (1280, 800); media = []; intercepts = Intercept.none; going = false; held = None; back = None;
       open_another = (fun () -> create ~headed (Context.create home.browser)) }
@@ -692,7 +700,7 @@ let opening t ~prepare =
         (caught (fun () -> let page = adopt ~headed:true home session target in prepare page; `Page page) ()));
   fun ~timeout ->
     Fun.protect ~finally:(fun () -> home.expecting <- None) @@ fun () ->
-    within t timeout
+    awaited t timeout
       (fun () ->
         match Eio.Stream.take came with
         | Error e -> raise e
@@ -737,8 +745,8 @@ let renew last =
   let t = create ~headed:false last.home in
   close_siblings last;
   ignore (Cdp.call last.home.browser "Target.closeTarget" [ ("targetId", str last.target) ]);
-  (match Eio.Time.with_timeout last.clock 5. (fun () -> Ok (Cdp.await_over last.page)) with
+  (match Limit.within 5. (fun () -> Cdp.await_over last.page) with
    | Ok () -> ()
-   | Error `Timeout -> Cdp.fail "the last test's page does not close");
+   | Error slow -> Cdp.fail "the last test's page does not close%s" slow);
   wipe t;
   t

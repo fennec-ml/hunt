@@ -80,7 +80,7 @@
 
   17 of 18 tests failed, 1 golden to accept in _ms · 1 skipped: needs a printer · slowest _
   FAIL  a program that fails (_ms) (test/output/failures.ml:29)
-     wait_until's condition: not within 0.05 s
+     wait_until's condition: not within 0.05 s (this machine is 4 times slower than usual)
      output of sh -c echo opening the database; echo no such table:
      opening the database
      no such table
@@ -94,7 +94,7 @@
      fine
   skip  elsewhere (needs Linux)
   FAIL  a wait that ends in vain says which (_ms) (test/output/failures.ml:39)
-     the condition at test/output/failures.ml:40: not within 0.05 s
+     the condition at test/output/failures.ml:40: not within 0.05 s (this machine is 4 times slower than usual)
 
 no app
   FAIL  no app (_ms) (test/output/failures.ml:36)

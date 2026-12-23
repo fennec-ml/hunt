@@ -60,6 +60,7 @@ let%http "json" = fun () ->
 let%http "what fails says so" = fun () ->
   refused "404" (fun () -> get "/nope" ~expect:[ status 200 ]);
   refused "timed out" (fun () -> get "/slow" ~timeout:0.05);
+  refused "over 0 ms" (fun () -> get "/" ~expect:[ max_elapsed 0. ]);
   refused "closed" (fun () -> get "/hang-up")
 
 let%http "later" = fun () -> eventually (fun () -> get "/later" ~expect:[ body_is "done" ])

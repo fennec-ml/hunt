@@ -203,7 +203,7 @@ val json_is_datetime : string -> assertion
 
 (** {2 Anything else} *)
 
-(** The request took at most this many milliseconds. *)
+(** The request took at most this many milliseconds, on a computer of today: a slower one has as much more. *)
 val max_elapsed : float -> assertion
 
 val expect : (response -> unit) -> assertion

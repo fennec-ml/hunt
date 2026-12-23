@@ -35,16 +35,9 @@ let with_edit sb p transform f =
 (* ── waiting ── *)
 
 let wait ~timeout ~what cond =
-  let deadline = Hunt_unit.Moment.passed () +. timeout in
-  let rec go pause =
-    if not (cond ()) then
-      if Hunt_unit.Moment.passed () > deadline then raise (Timeout (Printf.sprintf "%s: not within %g s" (what ()) timeout))
-      else begin
-        Ambient.sleep pause;
-        go (Float.min 0.05 (pause *. 1.5))
-      end
-  in
-  go 0.002
+  match Limit.until timeout (fun () -> if cond () then Some () else None) with
+  | Ok () -> ()
+  | Error slow -> raise (Timeout (Printf.sprintf "%s: not within %g s%s" (what ()) timeout slow))
 
 (* The line that called this module. None if that was a test's last expression: it left no trace, and what comes next is ours. *)
 let caller () =
@@ -82,7 +75,7 @@ let spawn sb ?at_time ?env ?cwd ?input ?stderr argv =
 let send p = Process.send p.process
 let close_input p = Process.close_input p.process
 let advance p seconds = Process.advance p.process seconds
-let stop p = Process.stop ~sleep:Ambient.sleep p.process
+let stop p = Process.stop p.process
 
 let wait_exit p ?(timeout = 30.) () =
   wait ~timeout ~what:(fun () -> command p ^ " to end") (fun () -> not (alive p));
@@ -157,11 +150,11 @@ let evidence sb =
   |> String.concat ""
 
 let register ~manual case body =
-  Scenario.add ~tier ~manual ~needs_app:false case (fun w _ section ->
+  Scenario.add ~tier ~manual ~needs_app:false case (fun _ _ section ->
       let started = Hunt_unit.Moment.passed () in
       let sb = { dir = Leftovers.folder ~within:(Lazy.force base) "system"; processes = []; count = 0 } in
       let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if keep then Leftovers.keep sb.dir else Leftovers.remove sb.dir in
-      match Scenario.limited w case ~default:300. (fun () -> body sb) with
+      match Scenario.limited case ~default:300. (fun () -> body sb) with
       | () ->
         finish ~keep:false;
         Reporter.case section ~tier ~case ~ms:((Hunt_unit.Moment.passed () -. started) *. 1000.) Passed

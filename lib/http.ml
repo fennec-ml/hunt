@@ -10,7 +10,6 @@ type client = { base : Url.t option; endpoint : string option; host : string opt
 
 type session = {
   net : [ `Generic | `Unix ] Eio.Net.ty Eio.Resource.t;
-  clock : float Eio.Time.clock_ty Eio.Resource.t;
   app : App.instance option;
   section : Reporter.section option;
   file : string;
@@ -45,7 +44,7 @@ let as_ who f =
   | Some s -> Eio.Fiber.with_binding key { s with who; last = None; kept = None } f
   | None ->
     Ambient.run (fun env ->
-        let s = { net = Eio.Stdenv.net env; clock = Eio.Stdenv.clock env; app = None; section = None; file = ""; who; last = None; checks = 0; kept = None; keep = None } in
+        let s = { net = Eio.Stdenv.net env; app = None; section = None; file = ""; who; last = None; checks = 0; kept = None; keep = None } in
         Eio.Fiber.with_binding key s f)
 
 (* ── requests ── *)
@@ -136,9 +135,9 @@ let request meth ?(headers = []) ?host ?endpoint ?body ?(query = []) ?form ?json
   let what = meth ^ " " ^ path in
   let once (url, path) ~meth ~headers ~body =
     let r =
-      match Eio.Time.with_timeout s.clock timeout (fun () -> Ok (transport s url ~meth ~path ~headers:(cookies s @ host @ headers) ~body)) with
+      match Limit.within timeout (fun () -> transport s url ~meth ~path ~headers:(cookies s @ host @ headers) ~body) with
       | Ok r -> r
-      | Error `Timeout -> failwith (Printf.sprintf "%s: request timed out after %.1f s" what timeout)
+      | Error slow -> failwith (Printf.sprintf "%s: request timed out after %.1f s%s" what timeout slow)
       | exception Eio.Io (e, _) -> failwith (Printf.sprintf "%s: %s" what (Format.asprintf "%a" Eio.Exn.pp_err e))
       | exception End_of_file -> failwith (what ^ ": the connection closed without an answer")
     in
@@ -189,7 +188,12 @@ let cookie name =
   | Some v -> v
   | None -> failwith (Printf.sprintf "no cookie %S (there are: %s)" name (String.concat ", " (List.map fst (kept (session ())))))
 
-let max_elapsed ms _ = let took = elapsed_ms () in if took > ms then failwith (Printf.sprintf "took %.0f ms, over %.0f ms" took ms)
+let max_elapsed ms _ =
+  let took = elapsed_ms () in
+  if took > ms then begin
+    let slowness = Limit.slowness () in
+    if took > ms *. slowness then failwith (Printf.sprintf "took %.0f ms, over %.0f ms%s" took ms (Hunt_unit.Slowness.words slowness))
+  end
 
 let element selector = Expect.element selector (response ())
 let elements selector = snd (Expect.elements selector (response ()))
@@ -278,7 +282,7 @@ let stream ?(headers = []) ?host ?endpoint ?json ?form ?body ?meth ?(expect = [ 
 
 (* ── waiting, receiving, load ── *)
 
-let eventually = Ambient.eventually
+let eventually = Limit.eventually
 
 let sink f =
   let stub = Stub.http () in
@@ -322,7 +326,7 @@ let check name body =
   | None, _ -> ()
 
 let session_of (w : Scenario.world) app section file =
-  { net = Eio.Stdenv.net w.env; clock = Eio.Stdenv.clock w.env; app; section; file; last = None; who = anyone (); checks = 0; kept = None; keep = None }
+  { net = Eio.Stdenv.net w.env; app; section; file; last = None; who = anyone (); checks = 0; kept = None; keep = None }
 
 let beside w app f = Eio.Fiber.with_binding key (session_of w app None "") f
 
@@ -330,7 +334,7 @@ let register ?app (case : Hunt_unit.case) body =
   Scenario.add ~tier ?app case (fun w app section ->
       let s = session_of w app (Some section) case.name in
       Reporter.heading section case.name ~note:(match app with Some a -> Url.origin a.url | None -> "");
-      let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key s (fun () -> Scenario.limited w case ~default:300. body)) in
+      let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key s (fun () -> Scenario.limited case ~default:300. body)) in
       (* the checks reported themselves; a suite without any is one test *)
       if s.checks = 0 || outcome <> Passed then Reporter.case section ~tier ~case ~ms outcome)
 
