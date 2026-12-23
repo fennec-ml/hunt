@@ -230,7 +230,7 @@ let tail ?(max = 2000) s =
   let n = String.length s in
   if n <= max then s else "..." ^ String.sub s (n - max) max
 
-let%test "a program that no signal reaches holds up nothing" =
+let%test "a program that no signal reaches holds up nothing [budget 1s: it starts one, and sleeps]" =
   let pid = Unix.create_process "sleep" [| "sleep"; "60" |] Unix.stdin Unix.stdout Unix.stderr in (* without a session of its own *)
   let t = { clock = None; pid; argv = [ "sleep"; "60" ]; log = ""; input = No_writer; status = None; read = "" } in
   let said = Hunt_unit.printed ~errors:true (fun () -> kill ~within:0.001 t) in
@@ -238,7 +238,7 @@ let%test "a program that no signal reaches holds up nothing" =
   Limit.until 10. (fun () -> if alive t then None else Some ()) = Ok ()
   && Hunt_unit.contains said "sleep 60" && Hunt_unit.contains said "still there"
 
-let%test "nor does one that reads nothing" =
+let%test "nor does one that reads nothing [budget 1s: it sleeps]" =
   let theirs, ours = Unix.pipe ~cloexec:true () in
   let t = { clock = None; pid = 0; argv = [ "sleep" ]; log = ""; input = To_pipe ours; status = None; read = "" } in
   Fun.protect ~finally:(fun () -> Unix.close theirs; Unix.close ours) @@ fun () ->

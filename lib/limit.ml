@@ -105,7 +105,7 @@ let%test "eventually gives up with the last reason" =
 let%fixture on_one n f = with_env [ ("HUNT_SLOWNESS", n) ] f
 let%fixture timed f = let from = Moment.passed () in let r = f () in (r, Moment.passed () -. from)
 
-let%test "a slow machine has as much more time, and the message says why" =
+let%test "a slow machine has as much more time, and the message says why [budget 1s: it sleeps]" =
   let r, took = timed (fun () -> on_one "4" (fun () -> until 0.005 (fun () -> None))) in
   r = Error " (this machine is 4 times slower than usual)" && took >= 0.02
 
@@ -114,9 +114,10 @@ let%test "no time at all is none on a slow one either" = on_one "1000" (fun () -
 (* each a little later than the one before *)
 let%fixture asked t = List.map (fun n -> Ambient.sleep 0.002; on_one n (fun () -> over t))
 
-let%test "asked at half time and at the end, and then there is a last look" = asked (start 0.001) [ "1"; "1"; "1"; "1" ] = [ false; false; true; true ]
+let%test "asked at half time and at the end, and then there is a last look [budget 1s: it sleeps]" =
+  asked (start 0.001) [ "1"; "1"; "1"; "1" ] = [ false; false; true; true ]
 
-let%test "a machine that became slow on the way" =
+let%test "a machine that became slow on the way [budget 1s: it sleeps]" =
   let t = start 0.001 in
   asked t [ "1"; "5"; "5"; "5" ] = [ false; false; false; true ] && words t = " (this machine is 5 times slower than usual)"
 
@@ -132,4 +133,4 @@ let%test "it is noticed beside what keeps the time itself [budget 2s: it stands 
   Ambient.run (fun _ -> beside t (fun () -> Ambient.sleep 0.001; Unix.sleepf 1.3; Ambient.sleep 0.001));
   t.stops = 1
 
-let%test "one that is fast again" = asked (start 0.001) [ "3"; "1"; "1"; "1" ] = [ false; false; true; true ]
+let%test "one that is fast again [budget 1s: it sleeps]" = asked (start 0.001) [ "3"; "1"; "1"; "1" ] = [ false; false; true; true ]
