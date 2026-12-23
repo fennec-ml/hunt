@@ -32,9 +32,10 @@ val fail : string -> 'a
     skipped, and why. Any kind of test can. *)
 val skip : string -> 'a
 
-(** How long this takes, in milliseconds: the median of so many [runs] (default 9), after one that does not count, and without the
-    time it waited for a CPU that other programs had. For something
-    that must stay fast: [let%test "a page [budget 1s: many runs]" = median_ms (fun () -> render page) < 2.] *)
+(** How long this takes, in milliseconds as on a computer of today: the median of so many [runs] (default 9), after one that does
+    not count. The time that it waited for a CPU which other programs had is left out, and on a slower machine it is divided by how
+    much slower that is, so that a limit holds everywhere. For something that must stay fast:
+    [let%test "a page [budget 1s: many runs]" = median_ms (fun () -> render page) < 2.] *)
 val median_ms : ?runs:int -> (unit -> 'a) -> float
 
 (** How many words it allocates, after a first call that does not count. The same number every time, whatever else the machine
