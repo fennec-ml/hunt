@@ -15,7 +15,7 @@ val yield : unit -> unit
 (** Go through with it although the test was given up, to clean up after it. *)
 val protect : (unit -> 'a) -> 'a
 
-(** A loopback port nothing uses at the moment, and that no connection will be given. *)
+(** A loopback port that nothing uses at the moment, that no connection will be given, and that no other test of the build got. *)
 val free_port : unit -> int
 
 (** Whether a server could have this port now. *)

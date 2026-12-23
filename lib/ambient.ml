@@ -24,10 +24,10 @@ let unless_opam_forbids f =
   | Unix.Unix_error (Unix.EPERM, ("bind" | "terminal"), _) when Sys.getenv_opt "OPAM_PACKAGE_NAME" <> None ->
     Hunt_unit.skip "opam does not let a package open ports and terminals on this system"
 
+(* without SO_REUSEADDR, for a program may do without it too: then a port whose last connections ended a moment ago is not free *)
 let is_free port =
   let fd = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in
   Fun.protect ~finally:(fun () -> Unix.close fd) @@ fun () ->
-  Unix.setsockopt fd Unix.SO_REUSEADDR true;
   match unless_opam_forbids (fun () -> Unix.bind fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port))) with
   | () -> true
   | exception Unix.Unix_error (Unix.(EADDRINUSE | EACCES), _, _) -> false
@@ -36,9 +36,12 @@ let is_free port =
    this one is for has it. *)
 let ports = Random.State.make_self_init ()
 
-let rec free_port () =
-  let port = 20_000 + Random.State.int ports 12_000 in
-  if is_free port then port else free_port ()
+let free_port () =
+  let rec go tries =
+    let port = 20_000 + Random.State.int ports 12_000 in
+    if (tries = 0 || Hunt_unit.Slots.port port) && is_free port then port else go (max 0 (tries - 1))
+  in
+  go 100
 
 let port_open port =
   let fd = Unix.socket ~cloexec:true Unix.PF_INET Unix.SOCK_STREAM 0 in

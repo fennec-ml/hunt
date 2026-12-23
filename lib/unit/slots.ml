@@ -24,6 +24,13 @@ let free () =
   ignore (first (fun i -> if Lazy.force file < 0 || Sys_stubs.slot_free (Lazy.force file) i then incr count; false));
   !count
 
+(* The program that a port is for may take long to have it, and until then it is free for others too. *)
+let ports = lazy (match Build.root () with Some root -> Sys_stubs.lock_open (root ^ "/.hunt-ports") | None -> -1)
+let given : (int, unit) Hashtbl.t = Hashtbl.create 8
+
+let port p =
+  (not (Hashtbl.mem given p)) && (Lazy.force ports < 0 || Sys_stubs.slot_take (Lazy.force ports) p) && (Hashtbl.replace given p (); true)
+
 (* ── what the machine has left ── *)
 
 type watch = { mutable reading : Budget_clock.reading; mutable ticks : int * int * int; mutable throttled : int }

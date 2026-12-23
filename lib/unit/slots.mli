@@ -11,6 +11,9 @@ val take : unit -> t option
 
 val give : t -> unit
 
+(** Whether this port is for you: you have not asked for it before, nor has another runner of the build that still runs. *)
+val port : int -> bool
+
 (** How many CPUs were idle between two looks at their clock ticks (idle, all, of how many CPUs), and no more than [ours]: a quota
     may let us have fewer. *)
 val idle : ours:float -> int * int * int -> int * int * int -> float
