@@ -37,10 +37,19 @@ let reason ~file cell x =
   | Error why -> [ why ]
 
 let run ~file cell =
-  let result = QCheck2.Test.check_cell ~rand:(Random.State.make [| Lazy.force seed |]) cell in
-  let input (c : _ QCheck2.TestResult.counter_ex) =
-    match QCheck2.Test.get_print_opt cell with Some print -> print c.instance | None -> "(an input without a printer: pass ~print)"
+  let print x = match QCheck2.Test.get_print_opt cell with Some print -> print x | None -> "(an input without a printer: pass ~print)" in
+  let input (c : _ QCheck2.TestResult.counter_ex) = print c.instance in
+  (* One that has no end for a value fails with that one. To QCheck it would be a value like others that fail, to be made smaller by
+     running it again and again. *)
+  let tried = ref None in
+  let stop () =
+    match Hunt_unit.Ppx.said (), !tried with
+    | "", _ | _, None -> ()
+    | said, Some x -> raise (Hunt_unit.Endless (Printf.sprintf "%s\nfor\n%s%s" said (print x) (again ())))
   in
+  let watch _ _ event = stop (); match event with QCheck2.Test.Testing x -> tried := Some x | _ -> () in
+  let result = QCheck2.Test.check_cell ~handler:watch ~rand:(Random.State.make [| Lazy.force seed |]) cell in
+  stop ();
   match QCheck2.TestResult.get_state result with
   | Success -> ()
   | Failed { instances = c :: _ } ->

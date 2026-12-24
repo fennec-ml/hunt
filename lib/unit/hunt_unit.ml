@@ -33,6 +33,7 @@ module Ppx = struct
     add case (fun () -> Result.iter_error fail (judge ~file:case.file body))
 
   let test_unit = add
+  let said = Alarm.said
   let golden case at expected body = add case (fun () -> Golden.inline ~file:case.file ~at ~expected (body ()))
 end
 

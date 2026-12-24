@@ -1,0 +1,6 @@
+  FAIL  one that waits, again and again (_ms) (test/endless/endless.ml:8)
+     still running after 1 s, at test/endless/endless.ml:4. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  one that waits (_ms) (test/endless/endless.ml:9)
+     still running after 1 s, at test/endless/endless.ml:9. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+
+  2 of 2 tests failed in _ms · 10 not asked for

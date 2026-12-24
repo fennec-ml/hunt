@@ -4,6 +4,8 @@
 #include <caml/custom.h>
 #include <caml/memory.h>
 #include <caml/signals.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/resource.h>
+#include <sys/time.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #include <mach/processor_info.h>
@@ -31,12 +34,13 @@ extern char **environ;
    it. Each has a JS twin (hunt_unit_stubs.js); a browser never runs a test. */
 
 /* a monotonic clock, in nanoseconds */
-value hunt_now_ns(value unit) {
-  (void)unit;
+static int64_t now_ns(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
-  return Val_long((intnat)ts.tv_sec * 1000000000 + ts.tv_nsec);
+  return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
+
+value hunt_now_ns(value unit) { (void)unit; return Val_long((intnat)now_ns()); }
 
 /* (this process's CPU time (user + system) in nanoseconds, how often this thread gave the CPU away of its own accord, to sleep or to
    wait for something; -1 where the system does not count that, as macOS) */
@@ -60,9 +64,12 @@ value hunt_isatty_stdout(value unit) {
   return Val_bool(isatty(1));
 }
 
+static int out = 1; /* where a run says what came of its tests */
+
 /* descriptor 1 or 2 into this file, until restored -> what it was */
 value hunt_divert(value which, value path) {
   int before = fcntl(Int_val(which), F_DUPFD_CLOEXEC, 10);
+  if (Int_val(which) == 1 && before >= 0 && out == 1) out = before;
   int fd = open(String_val(path), O_WRONLY | O_APPEND | O_CLOEXEC);
   if (fd >= 0) {
     dup2(fd, Int_val(which));
@@ -73,6 +80,7 @@ value hunt_divert(value which, value path) {
 
 value hunt_restore(value which, value before) {
   if (Int_val(before) >= 0) {
+    if (Int_val(before) == out) out = 1;
     dup2(Int_val(before), Int_val(which));
     close(Int_val(before));
   }
@@ -376,6 +384,104 @@ value hunt_runnable_ns(value unit) {
   return Val_long(0);
 }
 #endif
+
+/* ── a test that does not end (alarm.ml) ──
+   OCaml hears of a signal at its next safe place. A test that never comes to one, for it waits in C, or goes on whatever is
+   raised, cannot be stopped from inside: when a third of its time has passed once more, this ends the process. Nothing here
+   allocates or locks, for it may run at any moment. */
+
+static void (*ocamls)(int) = NULL; /* how the runtime takes a signal */
+static struct {
+  char mark[32], name[256], file[256], heard[512];
+  long line;
+  pthread_t thread;
+  volatile int64_t since, rang; /* since 0: none runs */
+} test;
+
+static void ring_in(long ms) {
+  struct itimerval t = { { 0, 0 }, { ms / 1000, ms % 1000 * 1000 } };
+  setitimer(ITIMER_REAL, &t, NULL);
+}
+
+static char *put(char *to, const char *text) { size_t n = strlen(text); memcpy(to, text, n); return to + n; }
+
+static char *put_number(char *to, long n) {
+  char digits[24], *d = digits + sizeof digits - 1;
+  *d = 0;
+  do *--d = (char)('0' + n % 10); while ((n /= 10) > 0);
+  return put(to, d);
+}
+
+/* What the test has from hunt, a program that runs or a folder, is cleared away by a shell that waits for the end of the run, whatever
+   way that comes (leftovers.ml). What it made by itself stays, as after a crash. */
+static void give_up(int64_t now) {
+  static char text[1536];
+  char *t = put(put(put(put(text, "  "), test.mark), "  "), test.name);
+  if (test.file[0]) t = put(put_number(put(put(put(t, " ("), test.file), ":"), test.line), ")");
+  t = put(t, "\n     ");
+  if (test.heard[0]) t = put(put(t, test.heard), "\n     It was told to stop, and goes on.");
+  else {
+    t = put_number(put(t, "still running after "), (long)((now - test.since) / 1000000000));
+    t = put(t, " s, and nothing can stop it from inside: it waits in C, for a lock say.");
+  }
+  t = put(t, " So this process ends here, without the tests after it.\n");
+  ssize_t written = write(out, text, (size_t)(t - text));
+  (void)written;
+  _exit(1);
+}
+
+static void on_alarm(int signal) {
+  if (test.since == 0) return;
+  int before = errno;
+  int64_t now = now_ns();
+  if (test.rang == 0) test.rang = now;
+  int64_t patience = (test.rang - test.since) / 3;
+  if (now - test.rang > patience) give_up(now);
+  ring_in((long)(patience / 5000000) + 1);
+  ocamls(signal);
+  errno = before;
+}
+
+/* once, in so many milliseconds; 0: not any more. By then OCaml has a handler of its own */
+value hunt_alarm_in(value ms) {
+  struct sigaction now;
+  test.rang = 0;
+  if (Long_val(ms) > 0 && sigaction(SIGALRM, NULL, &now) == 0 && now.sa_handler != on_alarm) {
+    ocamls = now.sa_handler;
+    now.sa_handler = on_alarm;
+    sigaction(SIGALRM, &now, NULL);
+  }
+  ring_in(Long_val(ms));
+  return Val_unit;
+}
+
+static void keep(char *to, size_t room, value text) {
+  size_t n = caml_string_length(text);
+  if (n >= room) n = room - 1;
+  memcpy(to, String_val(text), n);
+  to[n] = 0;
+}
+
+/* the test that runs from now on, and the mark of one that failed */
+value hunt_alarm_test(value mark, value name, value file, value line, value since) {
+  keep(test.mark, sizeof test.mark, mark);
+  keep(test.name, sizeof test.name, name);
+  keep(test.file, sizeof test.file, file);
+  test.heard[0] = 0;
+  test.line = Long_val(line);
+  test.thread = pthread_self();
+  test.rang = 0;
+  test.since = Long_val(since);
+  return Val_unit;
+}
+
+/* whether this is the thread it runs in */
+value hunt_alarm_here(value unit) { (void)unit; return Val_bool(pthread_equal(pthread_self(), test.thread)); }
+
+value hunt_alarm_over(value unit) { (void)unit; test.since = 0; return Val_unit; }
+
+/* what there is to say of it */
+value hunt_alarm_heard(value words) { keep(test.heard, sizeof test.heard, words); return Val_unit; }
 
 /* ── the time of day (hunt_clock.c) ── */
 

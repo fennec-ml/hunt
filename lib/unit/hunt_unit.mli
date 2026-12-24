@@ -63,6 +63,10 @@ include module type of Surroundings
 exception Check_failed of string
 exception Skipped of string
 
+(** Raised in a test that has not ended when its time is over: 30 seconds, or a hundred times its budget. It fails then, whatever it
+    does with this, and the other tests go on. *)
+exception Endless of string
+
 (** Reading rendered text: {!Text.contains}, {!Text.count_of}, … *)
 include module type of Text
 
@@ -134,5 +138,8 @@ module Ppx : sig
   val test : case -> (unit -> bool) -> unit
   val test_unit : case -> (unit -> unit) -> unit
   val golden : case -> Source.span -> string option -> (unit -> string) -> unit
+
+  (* what to say of the running test when it had to be stopped, else "" *)
+  val said : unit -> string
   include module type of Watch
 end

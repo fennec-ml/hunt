@@ -1,5 +1,10 @@
 # Unreleased
 
+- An inline test that does not end is stopped after 30 seconds, on a CI machine or in a program of its own after 300, and one with a
+  budget not before a hundred times that. It fails with the line it was at, a property with the value it was trying, and the others go
+  on. The whole run stood still for ever, and nobody heard in which test. One that waits in C, for a lock say, cannot be stopped from
+  inside: it ends its process, which says which test it was. One timer does for all tests, and only goes off for one that is over its
+  limit. `HUNT_LIMIT_S=5` gives another limit, `0` none.
 - When a run of many inline tests is killed, the other processes that it had started for them stop, too. They did all that was left.
 - A program that puts itself into a session of its own outlives the test that started it. While it still wrote into the test's folder,
   this could not be removed: the whole run ended with `Unix.ENOTEMPTY`, and nobody heard how the test went. The folder goes at the end

@@ -32,6 +32,13 @@ external queue_close : int -> unit = "hunt_queue_close"
 external worker : string -> string array -> int -> int = "hunt_worker"
 external wait : int -> int = "hunt_wait"
 
+(* a test that does not end *)
+external alarm_in : int -> unit = "hunt_alarm_in" [@@noalloc]
+external alarm_test : mark:string -> name:string -> file:string -> line:int -> since:int -> unit = "hunt_alarm_test" [@@noalloc]
+external alarm_here : unit -> bool = "hunt_alarm_here" [@@noalloc]
+external alarm_over : unit -> unit = "hunt_alarm_over" [@@noalloc]
+external alarm_heard : string -> unit = "hunt_alarm_heard" [@@noalloc]
+
 (* the time of day, and how far it is moved (hunt_clock.c) *)
 external real_ns : unit -> int = "hunt_real_ns"
 external clock_move : int -> unit = "hunt_move_clock"

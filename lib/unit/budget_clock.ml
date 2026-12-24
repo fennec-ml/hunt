@@ -10,6 +10,8 @@ type reading = { wall : int; cpu : int; pauses : int; waited : int }
 
 let read () = let cpu, pauses = Sys_stubs.usage () in { wall = Sys_stubs.now_ns (); cpu; pauses; waited = Sys_stubs.runnable_ns () }
 
+let wall_ns r = r.wall
+let never = { wall = 0; cpu = 0; pauses = -1; waited = 0 }
 let ms a b = float_of_int (b.wall - a.wall) /. 1e6
 let cpu_ms a b = float_of_int (b.cpu - a.cpu) /. 1e6
 let without_waits_ms a b = Float.min (ms a b) (Float.max (ms a b -. (float_of_int (b.waited - a.waited) /. 1e6)) (cpu_ms a b))

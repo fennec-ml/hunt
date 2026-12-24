@@ -35,6 +35,9 @@ val millis : float -> string
 (** Write a chunk whole and flush, so concurrent tests never split a line. *)
 val out : string -> unit
 
+(** ["✓"] or ["✗"], or in words *)
+val mark : ok:bool -> string
+
 (** ["  ✓  name (3.1ms) (file.ml:12)\n"] *)
 val verdict_line : ok:bool -> ?at:string -> string -> float -> string
 

@@ -42,6 +42,7 @@ let kept_dir () = Option.map outside_sandbox (here ())
 let source_dir () = match here () with Some p -> p.workspace / p.dir | None -> Sys.getcwd ()
 
 let is_file f = Sys.file_exists f && not (Sys.is_directory f)
+let is_ours file = is_file (match here () with Some p -> p.workspace / file | None -> file)
 
 (* [file] is relative to the workspace. dune's copy of it, or without dune one of its own suffixes from here. *)
 let find_source file =

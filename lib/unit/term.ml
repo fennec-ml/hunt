@@ -48,8 +48,9 @@ let out s =
   print_string s;
   flush stdout
 
+let mark ~ok = if ok then paint Green (glyph ~unicode:"✓" ~ascii:"ok") else paint Red (glyph ~unicode:"✗" ~ascii:"FAIL")
+
 let verdict_line ~ok ?(at = "") name ms =
-  let mark = if ok then paint Green (glyph ~unicode:"✓" ~ascii:"ok") else paint Red (glyph ~unicode:"✗" ~ascii:"FAIL") in
-  Printf.sprintf "  %s  %s %s%s\n" mark name (paint Dim (millis ms)) (if at = "" then "" else " " ^ paint Dim ("(" ^ at ^ ")"))
+  Printf.sprintf "  %s  %s %s%s\n" (mark ~ok) name (paint Dim (millis ms)) (if at = "" then "" else " " ^ paint Dim ("(" ^ at ^ ")"))
 
 let indent text = String.split_on_char '\n' text |> List.map (fun l -> if l = "" then "\n" else "     " ^ l ^ "\n") |> String.concat ""

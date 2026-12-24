@@ -1,0 +1,120 @@
+; Tests that never end, and what a run says of them: endless.expected; of those that nothing can stop from inside: stuck.expected; and
+; the line they were at: line.expected. That one has a longer limit, for a machine may stand still before a test has begun. None has
+; more time in a run for the night, or on a machine that is known to be slow.
+
+(executables
+ (names endless stuck timer reader)
+ (libraries hunt.unit hunt.prop eio_main unix threads.posix)
+ (preprocess
+  (pps hunt.ppx)))
+
+(rule
+ (with-stdout-to
+  endless.txt
+  (setenv
+   HUNT_LIMIT_S
+   0.2
+   (setenv
+    HUNT_SLOWNESS
+    ""
+    (setenv
+     HUNT_COUNT
+     ""
+     (pipe-stdout
+      (with-accepted-exit-codes
+       1
+       (run ./endless.exe --verbose))
+      (run
+       sed
+       -E
+       "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//; s/, at [^ ]*:[0-9]+//")))))))
+
+(rule
+ (with-stdout-to
+  line.txt
+  (setenv
+   HUNT_LIMIT_S
+   1
+   (setenv
+    HUNT_SLOWNESS
+    ""
+    (setenv
+     HUNT_COUNT
+     ""
+     (pipe-stdout
+      (with-accepted-exit-codes
+       1
+       (run ./endless.exe --grep "one that waits"))
+      (run sed -E "s/[0-9.]+ ?ms/_ms/g; s/ · slowest .*//")))))))
+
+(rule
+ (with-stdout-to
+  stuck.txt
+  (setenv
+   HUNT_LIMIT_S
+   0.2
+   (setenv
+    HUNT_SLOWNESS
+    ""
+    (setenv
+     HUNT_COUNT
+     ""
+     (pipe-stdout
+      (progn
+       (with-accepted-exit-codes
+        1
+        (run ./stuck.exe --verbose))
+       (with-accepted-exit-codes
+        1
+        (run ./stuck.exe --grep "goes on")))
+      (run
+       sed
+       -E
+       "s/[0-9.]+ ?ms/_ms/g; s/after [0-9]+ s, and/after _ s, and/; s/, at [^ ]*:[0-9]+//")))))))
+
+(rule
+ (alias runtest)
+ (action
+  (progn
+   (diff endless.expected endless.txt)
+   (diff line.expected line.txt)
+   (diff stuck.expected stuck.txt))))
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   HUNT_LIMIT_S
+   3
+   (setenv
+    HUNT_SLOWNESS
+    ""
+    (setenv
+     HUNT_COUNT
+     ""
+     (run ./timer.exe))))))
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   HUNT_SLOWNESS
+   ""
+   (setenv
+    HUNT_COUNT
+    ""
+    (run ./reader.exe)))))
+
+; 0: none
+
+(rule
+ (alias runtest)
+ (action
+  (setenv
+   HUNT_LIMIT_S
+   0
+   (with-accepted-exit-codes
+    1
+    (with-stdout-to
+     none.txt
+     (run ./timer.exe --grep "and the next"))))))

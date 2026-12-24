@@ -165,6 +165,11 @@ contexts, each in a new tab with nothing left of the one before.
 machine as that is slower. One that needs more says why in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
 That is for you while you write it: on a CI machine no test is too slow.
 
+**A test that does not end is told.** An inline test has 30 seconds, and 300 on a CI machine or in a program of its own, where it
+may start servers and wait for processes. One with a budget has at least a hundred times that. Then it is stopped and fails with
+the line it was at, and the others go on. One that waits in C, for a lock say, cannot be stopped from inside: it ends its process,
+which says which test it was.
+
 **Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
 interrupted too, or killed, as dune does in watch mode when the next change comes.
 
@@ -218,6 +223,7 @@ each failure prints the command that repeats it.
 | `HUNT_INTERNET=1` | Browser tests may reach the internet. |
 | `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
 | `HUNT_BUDGET_MS=100` | Another time budget for inline tests, which counts on a CI machine too. |
+| `HUNT_LIMIT_S=5` | Another limit for an inline test that does not end, instead of the 30 or 300 s; `0` for none, in a debugger say. |
 | `HUNT_SLOWNESS=5` | Budgets and limits five times as long, instead of as this machine is slower: for a program that was built to be slow. |
 | `CHROME=/path` | The browser to use. |
 

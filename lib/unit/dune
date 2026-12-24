@@ -24,4 +24,5 @@
   strays
   surroundings
   budget_clock
+  alarm
   sys_stubs))

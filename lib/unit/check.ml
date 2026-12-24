@@ -25,6 +25,8 @@ exception Skipped of string
 
 let skip why = raise (Skipped why)
 
+exception Endless of string
+
 let median l = List.nth (List.sort compare l) (List.length l / 2)
 
 let median_ms ?(runs = 9) f =
@@ -48,7 +50,7 @@ let allocated f =
   int_of_float (words () -. from -. none)
 
 let describe = function
-  | Check_failed m | Failure m -> m
+  | Check_failed m | Failure m | Endless m -> m
   | Golden.Mismatch { expected; got; how } -> Golden.explain ~expected ~got ~how
   | e -> (
     let what = Printexc.to_string e in

@@ -6,8 +6,6 @@ let budget_of { case; _ } =
   if not Budget.counts then infinity else if case.budget > 0. then case.budget else if case.library <> "" then Budget.default_ms else infinity
 let at case = if case.file = "" then "" else Printf.sprintf "%s:%d" case.file case.line
 
-let attempt body = match body () with () -> Ok () | exception e -> Error e
-
 let plural n what = Printf.sprintf "%d %s%s" n what (if n = 1 then "" else "s")
 
 type outcome = Passed | Failed of string | Changed of string | Skipped of string
@@ -15,6 +13,7 @@ type outcome = Passed | Failed of string | Changed of string | Skipped of string
 (* The tests of the files [next] hands out, each measured, and what came of them to [record]: at once, or for one over its
    budget after the others, when it has had a second run on its own. *)
 let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
+  Alarm.during @@ fun () ->
   Budget_clock.with_lock @@ fun lock ->
   let judge = function
     | Error (Golden.Mismatch _ as m) -> Changed (Check.describe m)
@@ -38,7 +37,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     if libraries then Build.enter_library e.case.file;
     if Budget_clock.first lock then mark := Budget_clock.read ();
     let start = !mark in
-    let result = attempt e.body in
+    let result = Alarm.attempt e.case ~since:start e.body in
     let over = Budget_clock.read () in
     let ms = Budget_clock.own_ms start over in
     Budget_clock.after_first lock over;
@@ -54,7 +53,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
           (* a look before and one after: it may have run on a slower CPU than what follows it *)
           let slow = Slowness.glance () in
           let watch = Slots.watch () and start = Budget_clock.read () in
-          let result = attempt e.body in
+          let result = Alarm.attempt e.case ~since:start e.body in
           let over = Budget_clock.read () in
           let ms = Budget_clock.own_ms start over and computed = Budget_clock.cpu_ms start over in
           (* what it waits for, a process it started say, has to wait for a CPU itself: that is not the test's time *)

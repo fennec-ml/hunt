@@ -6,6 +6,13 @@ let default_ms =
 (* A machine that builds for many says nothing of how fast a test is. *)
 let counts = Env.get "HUNT_BUDGET_MS" <> None || not (Env.on "CI" || Env.get "OPAM_PACKAGE_NAME" <> None)
 
+let limit_s ?given ~counts ~library budget_ms =
+  match given with
+  | Some s -> s *. Float.max 1. (budget_ms /. 300.)
+  | None -> Float.max (if counts && library <> "" then 30. else 300.) (budget_ms /. 10.)
+
+let still_running ~seconds more = Printf.sprintf "still running after %g s%s. If it needs longer, say so in its name: \"... [budget <n>s: <why>]\"" seconds more
+
 let of_name name =
   match Text.index_of name tag with
   | None -> Ok None

@@ -1,0 +1,6 @@
+  ok  one that ends (_ms) (test/endless/stuck.ml:18)
+  FAIL  it waits for a lock (test/endless/stuck.ml:19)
+     still running after _ s, and nothing can stop it from inside: it waits in C, for a lock say. So this process ends here, without the tests after it.
+  FAIL  it catches whatever comes, and goes on (test/endless/stuck.ml:20)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+     It was told to stop, and goes on. So this process ends here, without the tests after it.

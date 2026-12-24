@@ -28,7 +28,10 @@ val kept_dir : unit -> string option
 (** A path given relative to {!source_dir}. *)
 val in_source_dir : string -> string
 
-(** The copy of a source file (named from the workspace root, as the compiler does) next to this process. *)
+(** Whether this source file, named from the workspace root as the compiler does, is one of the workspace. *)
+val is_ours : string -> bool
+
+(** The copy of a source file (named the same way) next to this process. *)
 val find_source : string -> string option
 
 type library = { folder : string;  (** from the workspace, where its dune file is *) own_runner : bool  (** it says [(inline_tests)] *) }

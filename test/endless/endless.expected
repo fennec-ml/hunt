@@ -1,0 +1,26 @@
+  ok  one that ends (_ms) (test/endless/endless.ml:6)
+  FAIL  one that computes (_ms) (test/endless/endless.ml:7)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  one that waits, again and again (_ms) (test/endless/endless.ml:8)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  one that waits (_ms) (test/endless/endless.ml:9)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  one that catches whatever comes (_ms) (test/endless/endless.ml:10)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  Eio (_ms) (test/endless/endless.ml:11)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  another domain (_ms) (test/endless/endless.ml:12)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  another thread (_ms) (test/endless/endless.ml:13)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  one that computes beside another thread (_ms) (test/endless/endless.ml:19)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  FAIL  a property (_ms) (test/endless/endless.ml:24)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+     for
+     true
+  FAIL  a golden (_ms) (test/endless/endless.ml:25)
+     still running after 0.2 s. If it needs longer, say so in its name: "... [budget <n>s: <why>]"
+  ok  another that ends (_ms) (test/endless/endless.ml:26)
+
+  10 of 12 tests failed in _ms

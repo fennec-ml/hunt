@@ -26,5 +26,5 @@ let limited case ~default f =
   match Limit.within seconds f with Ok () -> () | Error slow -> raise (Too_long { seconds; slow })
 
 let explain = function
-  | Too_long { seconds; slow } -> Printf.sprintf "still running after %.0f s%s. If it needs longer, say so in its name: \"... [budget <n>s: <why>]\"" seconds slow
+  | Too_long { seconds; slow } -> Hunt_unit.Budget.still_running ~seconds slow
   | e -> Hunt_unit.describe e
