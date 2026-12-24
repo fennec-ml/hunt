@@ -112,7 +112,7 @@ type t = {
   mutable going : bool;  (* the test itself opens a page *)
   mutable held : J.t option;  (* where the mouse is down *)
   mutable back : (string option * J.t list) option;  (* what is to wait, and the requests that do, newest first *)
-  open_another : unit -> t;
+  mutable open_another : unit -> t;
 }
 
 let failed reason = Error (Diag.make reason)
@@ -731,6 +731,21 @@ let sibling t =
   let s = t.open_another () in
   t.siblings <- s :: t.siblings;
   s
+
+(* The browser asks no device for a page that it does not show, so this one goes on in a tab of its own. *)
+let with_passkeys t ~verifies =
+  t.home.spoilt <- true;
+  let shown = create ~headed:true t.home and yes = `Bool true in
+  shown.open_another <- (fun () -> sibling t);
+  resize shown ~width:(fst t.size) ~height:(snd t.size);
+  Cdp.tell shown.page "WebAuthn.enable" [];
+  ignore
+    (Cdp.call shown.page "WebAuthn.addVirtualAuthenticator"
+       [ ( "options",
+           `Assoc
+             [ ("protocol", str "ctap2"); ("transport", str "internal"); ("hasResidentKey", yes); ("hasUserVerification", `Bool verifies);
+               ("isUserVerified", `Bool verifies); ("automaticPresenceSimulation", yes) ] ) ]);
+  shown
 
 let rec close_siblings t =
   let siblings = t.siblings in

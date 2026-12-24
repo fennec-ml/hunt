@@ -207,6 +207,20 @@ let%browser "a button that is held" = fun page ->
 
 let%browser "a button that is not ready" = fun page -> page |> goto "/counter" |> repeat (click "button=Menu") ~until:(said "menu") |> ignore
 
+(* what a page does with a passkey: make one, sign with it, and say whether the device knew who holds it *)
+let%browser "a passkey is made and signs" = fun page ->
+  let bytes = "{ const bytes = new Uint8Array(32); " in
+  let signs verifies =
+    let page = another page |> passkeys ~verifies |> goto "/" in
+    let made =
+      eval_get (bytes ^ {|navigator.credentials.create({ publicKey: { challenge: bytes, rp: { name: "x" }, user: { id: bytes, name: "ada", displayName: "Ada" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }], authenticatorSelection: { residentKey: "required" } } }).then((c) => { made = c.rawId; return c.id }) }|}) page
+    in
+    let used = eval_get (bytes ^ {|navigator.credentials.get({ publicKey: { challenge: bytes, allowCredentials: [{ type: "public-key", id: made }] } }).then((c) => c.id + " " + ((new Uint8Array(c.response.authenticatorData)[32] & 4) > 0)) }|}) page in
+    Hunt.Unit.check_eq "signed by" ~expected:(Printf.sprintf "%s %b" made verifies) ~got:used
+  in
+  signs true; signs false
+
 let%browser "a clipboard of its own" = fun page ->
   let copied text = Hunt.Unit.check_eq "copied" ~expected:text ~got:(read_clipboard page) in
   page |> goto "/counter" |> click "button=Copy" |> ignore;

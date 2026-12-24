@@ -137,6 +137,7 @@ write by hand is there:
 | `intercept "https://js.stripe.com/*" answer` | Answer a request yourself, or refuse it. A path alone is the app's. |
 | `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. The cookies grow older with it. |
 | `surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …` | Another visitor. |
+| `passkeys` | A device that holds passkeys: it makes one and signs with it, and no window asks for a finger. |
 | `unanswered (click "button=Pay" …)` | Hold back requests and socket messages, to see what a page shows until the answer comes. |
 | `hold "button=Hold to send" (…)` | The mouse stays down during these steps. |
 | `repeat (click …) ~until:(…)` | Again, until it works: a button that is there before its script. |

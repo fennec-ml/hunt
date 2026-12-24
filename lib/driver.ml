@@ -217,6 +217,8 @@ module Make (B : Backend.S) = struct
         B.surround p.backend { dark; reduced_motion; print; mobile; offline; hidden; locale; timezone; location; allow };
         Ok ())
 
+  let passkeys ?(verifies = true) p = prepared { p with backend = making p ~label:"passkeys" (fun () -> Ok (B.with_passkeys p.backend ~verifies)) }
+
   let intercept address answer p =
     let full = if String.starts_with ~prefix:"/" address then Url.origin (Url.parse p.base_url) ^ address else address in
     record p ~label:(Printf.sprintf "intercept %s" (q address)) (fun () -> B.intercept p.backend full answer; Ok ())

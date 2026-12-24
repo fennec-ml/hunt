@@ -1,5 +1,6 @@
 # Unreleased
 
+- `Browser.passkeys` gives a page a device that holds passkeys, so signing in with one can be tested like anything else.
 - An inline test that does not end is stopped after 30 seconds, on a CI machine or in a program of its own after 300, and one with a
   budget not before a hundred times that. It fails with the line it was at, a property with the value it was trying, and the others go
   on. The whole run stood still for ever, and nobody heard in which test. One that waits in C, for a lock say, cannot be stopped from

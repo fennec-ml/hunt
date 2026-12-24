@@ -282,6 +282,14 @@ module type PAGE = sig
     ?dark:bool -> ?reduced_motion:bool -> ?print:bool -> ?mobile:bool -> ?offline:bool -> ?hidden:bool -> ?locale:string -> ?timezone:string ->
     ?location:float * float -> ?allow:string list -> page -> page
 
+  (** The same visitor on a device that holds passkeys: it makes one when the page asks for it and signs with it later, without a
+      window in which somebody has to touch something. This is a new tab with the same cookies, so go on with the page you get:
+      [page |> passkeys |> goto "/settings" |> click "text=Add a passkey"].
+      With [~verifies:false] it cannot tell who holds it, by a finger or a PIN: a server that insists on that has to refuse, and
+      one that does not has to name the passkeys that will do.
+      Browsers have passkeys on [localhost] and over HTTPS only. *)
+  val passkeys : ?verifies:bool -> page -> page
+
   (** Answer the page's requests to an address yourself, from here on; they never leave the browser. [*] stands for anything, a
       path alone is the app's.
       {[

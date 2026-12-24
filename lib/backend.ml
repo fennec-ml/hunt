@@ -187,6 +187,9 @@ module type S = sig
   val resize : t -> width:int -> height:int -> unit
   val surround : t -> Surroundings.t -> unit
 
+  (** The page to go on with, as the same visitor: its device holds passkeys. *)
+  val with_passkeys : t -> verifies:bool -> t
+
   (** Stop the clock of the documents opened from now on. *)
   val at_time : t -> string -> unit outcome
 

@@ -142,6 +142,7 @@ let release w = w.pressed <- ("", "mouse up") :: w.pressed
 let before_load _ _ = ()
 let sent _ = []
 let clipboard _ = ""
+let with_passkeys t ~verifies:_ = t
 let cookie _ _ = None
 let set_cookie _ ~url:_ _ _ = ()
 type session = string
