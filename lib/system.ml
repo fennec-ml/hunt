@@ -153,7 +153,7 @@ let register ~manual case body =
   Scenario.add ~tier ~manual ~needs_app:false case (fun _ _ section ->
       let started = Hunt_unit.Moment.passed () in
       let sb = { dir = Leftovers.folder ~within:(Lazy.force base) "system"; processes = []; count = 0 } in
-      let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if keep then Leftovers.keep sb.dir else Leftovers.remove sb.dir in
+      let finish ~keep = List.iter (fun p -> Process.kill p.process) sb.processes; if keep then Leftovers.keep sb.dir else Leftovers.discard sb.dir in
       match Scenario.limited case ~default:300. (fun () -> body sb) with
       | () ->
         finish ~keep:false;

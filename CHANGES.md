@@ -1,6 +1,9 @@
 # Unreleased
 
 - When a run of many inline tests is killed, the other processes that it had started for them stop, too. They did all that was left.
+- A program that puts itself into a session of its own outlives the test that started it. While it still wrote into the test's folder,
+  this could not be removed: the whole run ended with `Unix.ENOTEMPTY`, and nobody heard how the test went. The folder goes at the end
+  of the run now.
 - js_of_ocaml has nothing to say about `hunt.unit` any more. It warned of a number there, in the first build of every project that has a
   library with inline tests in a browser's bundle.
 

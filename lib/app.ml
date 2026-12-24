@@ -105,7 +105,7 @@ let rec with_instance ?(timeout = 30.) app f =
   match app with
   | Prepared { folder; app } ->
     let folder = Eio.Lazy.force folder and own = Leftovers.folder "app" in
-    Fun.protect ~finally:(fun () -> Leftovers.remove own) (fun () -> clone folder own; with_instance ~timeout (app own) f)
+    Fun.protect ~finally:(fun () -> Leftovers.discard own) (fun () -> clone folder own; with_instance ~timeout (app own) f)
   | Running { url; endpoints } ->
     let url = Url.parse url in
     wait_ready ~net ~timeout ~process:None url Listening;

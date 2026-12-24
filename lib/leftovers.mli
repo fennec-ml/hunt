@@ -18,5 +18,9 @@ val folder : ?within:string -> string -> string
 (** Remove a file or a whole folder, one of ours or not; it may be gone already. *)
 val remove : string -> unit
 
+(** Remove one of ours that a test is done with. If something is still writing there, it goes at the end of the run: what the test
+    found out does not depend on it. *)
+val discard : string -> unit
+
 (** It stays, for someone to look at. *)
 val keep : string -> unit

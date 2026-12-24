@@ -56,3 +56,4 @@ let file name ~suffix = ours (Filename.temp_file ("hunt-" ^ name ^ "-") suffix)
 let folder ?within name = ours (Filename.temp_dir ?temp_dir:within ("hunt-" ^ name ^ "-") "")
 let keep path = if Hashtbl.mem files path then (Hashtbl.remove files path; tell ("-" ^ path))
 let remove path = delete path; keep path
+let discard path = try remove path with Unix.Unix_error _ | Sys_error _ -> ()
