@@ -13,10 +13,19 @@ let within env f =
   current := Some env;
   Fun.protect ~finally:(fun () -> current := before) f
 
-let sleep s = match !current with Some env -> Eio.Time.sleep (Eio.Stdenv.clock env) s | None -> Unix.sleepf s
+(* Also in a loop that somebody else has started without a word: who sleeps there for all of them waits for what cannot come. *)
+let is_in_a_loop () = match Eio.Fiber.check () with () -> true | exception Effect.Unhandled _ -> false | exception Eio.Cancel.Cancelled _ -> true
 
-let yield () = if Option.is_some !current then Eio.Fiber.yield ()
-let protect f = if Option.is_some !current then Eio.Cancel.protect f else f ()
+let sleep s = if is_in_a_loop () then Eio_unix.sleep s else Unix.sleepf s
+let yield () = if is_in_a_loop () then Eio.Fiber.yield ()
+let protect f = if is_in_a_loop () then Eio.Cancel.protect f else f ()
+
+let%test "whoever waits in a loop of their own lets the others in it go on [budget 1s: it starts one]" =
+  let other = ref false and seen = ref false in
+  Eio_main.run (fun _ -> Eio.Fiber.both (fun () -> sleep 0.001; seen := !other) (fun () -> other := true));
+  sleep 0.;
+  yield ();
+  protect (fun () -> !seen)
 
 (* On macOS, opam builds packages where no port and no terminal can be opened. Anywhere else that is a failure. *)
 let unless_opam_forbids f =

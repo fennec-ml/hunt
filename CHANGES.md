@@ -10,6 +10,9 @@
 - A program that puts itself into a session of its own outlives the test that started it. While it still wrote into the test's folder,
   this could not be removed: the whole run ended with `Unix.ENOTEMPTY`, and nobody heard how the test went. The folder goes at the end
   of the run now.
+- `Websocket.receive`, `eventually` and all else that waits lets others go on in an event loop that hunt has not started, too. It slept
+  there for the whole process, so that a server in the same one could not answer.
+- A program that removes its own files as it ends, while hunt removes the test's folder, no longer ends the run with `Unix.ENOENT`.
 - js_of_ocaml has nothing to say about `hunt.unit` any more. It warned of a number there, in the first build of every project that has a
   library with inline tests in a browser's bundle.
 

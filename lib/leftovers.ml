@@ -4,11 +4,24 @@ external end_group : int -> bool = "hunt_end_group"
 let programs : (int, unit) Hashtbl.t = Hashtbl.create 8
 let files : (string, unit) Hashtbl.t = Hashtbl.create 8
 
+(* What is gone by itself meanwhile is as good: a program that ends removes its own files. *)
 let rec delete p =
-  match (Unix.lstat p).st_kind with
-  | S_DIR -> Array.iter (fun f -> delete (Filename.concat p f)) (Sys.readdir p); Unix.rmdir p
-  | _ -> Unix.unlink p
-  | exception Unix.Unix_error (ENOENT, _, _) -> ()
+  try
+    match (Unix.lstat p).st_kind with
+    | S_DIR -> Array.iter (fun f -> delete (Filename.concat p f)) (Sys.readdir p); Unix.rmdir p
+    | _ -> Unix.unlink p
+  with
+  | Unix.Unix_error (ENOENT, _, _) -> ()
+  | Sys_error _ when not (Sys.file_exists p) -> ()
+
+let%test_unit "a folder is removed while somebody else removes what is in it [budget 2s: twenty folders, by two]" =
+  for _ = 1 to 20 do
+    let dir = Filename.temp_dir "hunt-removed-" "" in
+    for n = 1 to 50 do close_out (open_out (Filename.concat dir (string_of_int n))) done;
+    let other = Domain.spawn (fun () -> delete dir) in
+    Fun.protect (fun () -> delete dir) ~finally:(fun () -> Domain.join other);
+    assert (not (Sys.file_exists dir))
+  done
 
 (* It reads +pid and +/path for what there is, -… for what is gone again. The end of its input is the end of the runner. It kills until
    nobody is left, as hunt_end_group does: where there is /proc, once is enough. *)
