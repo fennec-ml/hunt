@@ -1,6 +1,8 @@
 # Unreleased
 
 - When a run of many inline tests is killed, the other processes that it had started for them stop, too. They did all that was left.
+- js_of_ocaml has nothing to say about `hunt.unit` any more. It warned of a number there, in the first build of every project that has a
+  library with inline tests in a browser's bundle.
 
 # 0.1.3 (2026-12-23)
 

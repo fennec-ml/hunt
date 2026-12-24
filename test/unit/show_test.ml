@@ -16,6 +16,13 @@ let%test_unit "values by their shape" =
   shown "record" {|("ada", 36)|} { name = "ada"; age = 36 };
   shown "int64" "7L" 7L
 
+let%test_unit "a variant by its name, also one whose number is below zero" =
+  let state = Show.(Variants [ ("Paid", None); ("Shipped", None); ("Lost", Some Bool) ]) in
+  let shown expected v = Hunt_unit.check_eq "variant" ~expected ~got:(Show.shaped state v) in
+  shown "`Paid" `Paid;
+  shown "`Shipped" `Shipped;
+  shown "`Lost true" (`Lost true)
+
 let%test "a value that contains itself ends" =
   let rec ring = 1 :: 2 :: ring in
   String.length (Show.value ring) < 5000

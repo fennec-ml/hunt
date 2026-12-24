@@ -68,7 +68,8 @@ let plain_block v = Obj.is_block v && Obj.tag v < Obj.no_scan_tag && Obj.tag v <
 let variant_name v l =
   let hash name =
     let h = String.fold_left (fun h c -> ((223 * h) + Char.code c) land 0x7FFFFFFF) 0 name in
-    if h > 0x3FFFFFFF then h - 0x80000000 else h
+    (* less 2^31, in two steps: JavaScript has no such number *)
+    if h > 0x3FFFFFFF then h - 0x7FFFFFFF - 1 else h
   in
   if Obj.is_int v then List.find_opt (fun (name, _) -> hash name = Obj.obj v) l else None
 

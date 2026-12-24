@@ -1,0 +1,17 @@
+; A library's inline tests go where the library goes, so js_of_ocaml compiles hunt.unit in the build of everybody who has a
+; browser's bundle. It should have nothing to say about it: a warning there is one that they cannot do anything about.
+; Where js_of_ocaml is not installed, this is not asked.
+
+(rule
+ (enabled_if %{bin-available:js_of_ocaml})
+ (targets output hunt_unit.js)
+ (action
+  (with-outputs-to
+   output
+   (run js_of_ocaml compile %{lib:hunt.unit:hunt_unit.cma} -o hunt_unit.js))))
+
+(rule
+ (alias runtest)
+ (enabled_if %{bin-available:js_of_ocaml})
+ (action
+  (diff output.expected output)))
