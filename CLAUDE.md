@@ -12,6 +12,9 @@ bench/others.sh                # the README's numbers beside ppx_expect, alcotes
 
 Compare a benchmark only with another run on the same machine, a moment before or after.
 
+- A unit test stands beside the function that it tests, here as everywhere. In `lib/unit` hunt cannot run them, since its ppx needs that library:
+  `lib/untested` leaves them out, and `test/itself` compiles the same files with them. A golden there is accepted with
+  `HUNT_UPDATE=1 dune build @test/itself/runtest`. `test/` is for what needs a program, a browser, or a fake one.
 - `hunt.unit` has no dependencies and no Unix: it links into whatever a library links into, browser bundles included. What it
   needs from the system is a C stub with a JavaScript twin.
 - The library `hunt` joins the runner of `hunt.unit` through `Hunt_unit.beyond`. There is one runner, one command line, one

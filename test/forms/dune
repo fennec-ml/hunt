@@ -3,7 +3,6 @@
 (library
  (name forms)
  (modules every doc_example)
- (libraries hunt.prop)
  (inline_tests)
  (preprocess
   (pps hunt.ppx)))

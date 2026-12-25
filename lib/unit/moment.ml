@@ -43,6 +43,13 @@ let time s =
     in
     day +. float_of_int (((h * 60) + min - zone) * 60 + sec) +. part
   end
+let%test "times" =
+  List.for_all (fun (s, t) -> time s = t)
+    [ ("1970-01-01", 0.); ("2026-12-15", 1797292800.); ("2024-02-29T12:00Z", 1709208000.); ("2026-12-15T09:30:05.25", 1797327005.25); ("2026-12-15 09:30+01:00", 1797323400.);
+      ("1969-12-31T23:59:59Z", -1.); ("2000-03-01", 951868800.) ]
+let%test "what is no time" =
+  List.for_all (fun s -> match time s with _ -> false | exception Invalid_argument m -> Hunt_unit.contains m "2026-12-15T09:30")
+    [ ""; "today"; "2026-02-29"; "2026-13-01"; "2026-12-15T25:00"; "2026-12-15T09:30x"; "2026-12-15T09"; "15.12.2026" ]
 
 let passed () = float_of_int (Sys_stubs.now_ns ()) *. 1e-9
 
@@ -60,5 +67,17 @@ let at_time when_ f =
   let before = Sys_stubs.clock_moved () in
   Sys_stubs.clock_move offset;
   Fun.protect ~finally:(fun () -> Sys_stubs.clock_move before) f
+(* between two lines of a program any time may pass, so a clock is right if it is later by no more than a clock that nothing moves *)
+let%test "another day, and back" =
+  let from = passed () in
+  let today = Unix.gettimeofday () in
+  let is day now = now >= day && now -. day <= passed () -. from +. 0.1 in
+  let may, nineties, again = at_time "2031-05-01T09:00" (fun () -> let may = Unix.time () in let nineties = at_time "1999-01-01" Unix.time in (may, nineties, Unix.time ())) in
+  is (time "2031-05-01T09:00") may && is (time "1999-01-01") nineties && is (time "2031-05-01T09:00") again
+  && is today (Unix.gettimeofday ()) && Hunt_unit.raised (fun () -> at_time "1999-01-01" (fun () -> raise Exit)) = Some Exit
+let%test "a sleep is as long as ever [budget 1s: it sleeps]" =
+  let from = passed () in
+  let slept = at_time "1999-01-01" (fun () -> let from = Unix.gettimeofday () in Unix.sleepf 0.02; Unix.gettimeofday () -. from) in
+  slept >= 0.019 && slept <= passed () -. from +. 0.001
 
 let start () = Option.iter (fun t -> if Sys_stubs.clock_can_move () then Sys_stubs.clock_move (offset_to t)) (Lazy.force from_environment)

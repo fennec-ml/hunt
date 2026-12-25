@@ -1,5 +1,9 @@
 type outcome = Passed | Failed of string | Skipped of string
 type case = { tier : string; name : string; file : string; line : int; ms : float; outcome : outcome }
+let%fixture three =
+  [ { tier = "unit"; name = "a <b> & \"c\""; file = "src/a.ml"; line = 3; ms = 1.25; outcome = Passed };
+    { tier = "http"; name = "login"; file = "test/login.ml"; line = 9; ms = 20.; outcome = Failed "status 500\nbody: <html>" };
+    { tier = "http"; name = "wipe"; file = "test/login.ml"; line = 20; ms = 0.; outcome = Skipped "manual" } ]
 
 let folder = lazy (Env.get "HUNT_REPORT")
 let cases : case list ref = ref []
@@ -45,6 +49,20 @@ let junit cases =
          pr "  </testsuite>\n");
   pr "</testsuites>\n";
   Buffer.contents b
+let%golden "JUnit" = junit three
+  [@@is {|
+    <?xml version="1.0" encoding="UTF-8"?>
+    <testsuites tests="3" failures="1" time="0.021">
+      <testsuite name="test/login.ml" package="http" tests="2" failures="1" skipped="1" time="0.020">
+        <testcase name="login" classname="test/login.ml" file="test/login.ml" line="9" time="0.0200"><failure message="status 500">status 500
+    body: &lt;html&gt;</failure></testcase>
+        <testcase name="wipe" classname="test/login.ml" file="test/login.ml" line="20" time="0.0000"><skipped message="manual"/></testcase>
+      </testsuite>
+      <testsuite name="src/a.ml" package="unit" tests="1" failures="0" skipped="0" time="0.001">
+        <testcase name="a &lt;b&gt; &amp; &quot;c&quot;" classname="src/a.ml" file="src/a.ml" line="3" time="0.0013"/>
+      </testsuite>
+    </testsuites>
+    |}]
 
 let json_string s =
   let b = Buffer.create (String.length s + 2) in
@@ -67,6 +85,12 @@ let jsonl cases =
            (json_string c.name) (json_string c.file) c.line c.ms outcome
            (if detail = "" then "" else ",\"detail\":" ^ json_string detail))
        cases)
+let%golden "JSON lines" = jsonl three
+  [@@is {|
+    {"tier":"unit","name":"a <b> & \"c\"","file":"src/a.ml","line":3,"ms":1.250,"outcome":"passed"}
+    {"tier":"http","name":"login","file":"test/login.ml","line":9,"ms":20.000,"outcome":"failed","detail":"status 500\nbody: <html>"}
+    {"tier":"http","name":"wipe","file":"test/login.ml","line":20,"ms":0.000,"outcome":"skipped","detail":"manual"}
+    |}]
 
 let skips reasons =
   let times why = match List.length (List.filter (String.equal why) reasons) with 1 -> why | n -> Printf.sprintf "%s (%d)" why n in

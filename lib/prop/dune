@@ -1,4 +1,4 @@
-; hunt.prop: let%prop. Apart from hunt.unit, so that only a library that has properties depends on qcheck-core.
+; hunt.prop: what let%prop calls. Apart from hunt.unit, which needs nothing but the compiler.
 
 (library
  (name hunt_prop)

@@ -30,6 +30,8 @@ let given : (int, unit) Hashtbl.t = Hashtbl.create 8
 
 let port p =
   (not (Hashtbl.mem given p)) && (Lazy.force ports < 0 || Sys_stubs.slot_take (Lazy.force ports) p) && (Hashtbl.replace given p (); true)
+(* the first of them may be with another build *)
+let%test "a port is given once" = List.exists (fun p -> port p && not (port p)) [ 1; 2; 3; 4; 5 ]
 
 (* ── what the machine has left ── *)
 
@@ -52,6 +54,8 @@ let waiting w =
 let idle ~ours (idle, all, _) (idle', all', count) =
   if all' <= all then ours /. 2. (* it does not say *)
   else Float.min ours (float_of_int (count * (idle' - idle)) /. float_of_int (all' - all))
+let%test "of two CPUs, as much as is idle" = idle ~ours:2. (0, 0, 2) (50, 200, 2) = 0.5
+let%test "of ten that are half idle, as many as a quota lets us have" = idle ~ours:1. (0, 0, 10) (500, 1000, 10) = 1.
 
 (* a container that has used up its quota has none, however idle the machine is *)
 let idle_cpus w =

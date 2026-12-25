@@ -4,6 +4,7 @@ All the testing an OCaml project needs, in one package. {!Hunt} is the way in; t
 
 - {{!page-toolbox}The toolbox}: what a project would otherwise write by hand.
 - {{!page-running}Running tests}: options, one runner for many libraries, and what a run guarantees.
+- {{!page-packages}Tests in a package that others install}: beside the code, and nobody who installs it gets hunt.
 
 {1 Beside the code}
 

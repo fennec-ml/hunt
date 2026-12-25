@@ -25,8 +25,6 @@
 
     The values are the same on every run. [HUNT_SEED=7] tries others, [HUNT_COUNT=10000] more of them: a job for the night.
 
-    A library with properties names [hunt.prop] among its [(libraries ...)]; [hunt] brings it along.
-
     Built on QCheck, whose generators and printers these are. *)
 
 (** QCheck's generators, but for the sizes of [list], [array], [string] and [bytes]: QCheck's run to 10,000 elements, where nearly all the
@@ -56,6 +54,6 @@ val assume : bool -> unit
 
 (**/**)
 
-(* for {!Let_prop_needs_the_library_hunt_prop} *)
+(* what let%prop calls *)
 val check : name:string -> file:string -> ?print:('a -> string) -> 'a Gen.t -> ('a -> bool) -> unit
 val check_named : name:string -> file:string -> QCheck2.Test.t -> unit

@@ -1,0 +1,5 @@
+(library
+ (public_name shop)
+ (preprocess (pps untested))
+ (inline_tests (backend hunt.ppx))
+ (instrumentation (backend hunt.ppx)))

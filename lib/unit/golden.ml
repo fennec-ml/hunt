@@ -35,6 +35,10 @@ let literal ~indent got =
     "\n" ^ String.concat "\n" (List.map (fun l -> if l = "" then "" else pad ^ l) (String.split_on_char '\n' got)) ^ "\n" ^ pad
   in
   if String.contains got '\n' && String.equal (chomp (read block)) got then quoted block else quoted got
+let%prop "what is written is what is read" = fun (s : string) ->
+  let literal = literal ~indent:4 s in
+  let start = String.index literal '|' + 1 and stop = String.rindex literal '|' in
+  String.contains s '\r' || same ~expected:(String.sub literal start (stop - start)) ~got:s
 
 (* ── inline goldens: corrections gathered per source file, written once at the end ── *)
 
@@ -52,6 +56,12 @@ let inline ~file ~at ~expected got =
     let known = Option.value (Hashtbl.find_opt corrections file) ~default:[] in
     Hashtbl.replace corrections file ((at, text) :: List.remove_assoc at known);
     raise (Mismatch { expected = Option.map read expected; got = chomp got; how = !accept })
+let%golden "one line" = "plain" [@@is {|plain|}]
+let%golden "several lines, indented with the code" = "<ul>\n  <li>one</li>\n</ul>" [@@is {|
+    <ul>
+      <li>one</li>
+    </ul>
+    |}]
 
 let corrected () = List.of_seq (Hashtbl.to_seq corrections)
 let correct (file, edits) = Hashtbl.replace corrections file (edits @ Option.value (Hashtbl.find_opt corrections file) ~default:[])
@@ -67,11 +77,14 @@ let write_corrections () =
         match Build.find_source file with
         | None -> false
         | Some path -> (
-          let fixed = Source.replace (Build.read path) edits in
-          let target =
-            match Build.workspace () with Some w when updating () -> w ^ "/" ^ file | _ -> path ^ ".corrected"
+          let directive, source = Source.without_directive (Build.read path) in
+          let fixed = Source.replace source edits in
+          let target, text =
+            match Build.workspace () with
+            | Some w when updating () -> (w ^ "/" ^ file, fixed)
+            | _ -> (path ^ ".corrected", directive ^ fixed)
           in
-          match Build.write target fixed with () -> ok | exception Sys_error _ -> false))
+          match Build.write target text with () -> ok | exception Sys_error _ -> false))
       corrections true
   in
   Hashtbl.reset corrections;
@@ -94,3 +107,8 @@ let explain ~expected ~got ~how =
   match expected with
   | None -> Printf.sprintf "no golden yet. It would be:\n%s\naccept: %s" got how
   | Some e -> Printf.sprintf "%s\naccept: %s" (Diff.strings ~expected:e ~got) how
+let%test_unit "a file beside the test" = file "golden.txt" "kept in a file\n"
+let%test "a changed answer says how to accept it" =
+  match file "golden.txt" "something else\n" with
+  | () -> false
+  | exception e -> Hunt_unit.contains (Hunt_unit.describe e) "HUNT_UPDATE=1"

@@ -12,8 +12,10 @@
   (ppx_rewriter
    (cookies
     (inline_tests %{inline_tests}))))
- (ppx_runtime_libraries hunt.unit)
+ (ppx_runtime_libraries hunt.unit hunt.prop)
  (libraries hunt_ppx_rules)
+ (instrumentation.backend
+  (ppx hunt.ppx))
  (inline_tests.backend
   (runner_libraries hunt.unit)
   (generate_runner

@@ -1,0 +1,7 @@
+; Leaves out the tests that stand in hunt.unit: hunt.ppx cannot run them there, since what it generates calls hunt.unit.
+; test/itself compiles the same files once more, with their tests.
+
+(library
+ (name untested)
+ (kind ppx_rewriter)
+ (libraries ppxlib))

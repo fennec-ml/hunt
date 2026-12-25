@@ -166,8 +166,33 @@ let shaped shape v =
   in
   go 0 shape (Obj.repr v);
   Buffer.contents b
+let%test_unit "a variant by its name, also one whose number is below zero" =
+  let state = (Variants [ ("Paid", None); ("Shipped", None); ("Lost", Some Bool) ]) in
+  let shown expected v = Hunt_unit.check_eq "variant" ~expected ~got:(shaped state v) in
+  shown "`Paid" `Paid;
+  shown "`Shipped" `Shipped;
+  shown "`Lost true" (`Lost true)
 
 let value v = shaped Any v
+let%fixture shown what expected v = Hunt_unit.check_eq what ~expected ~got:(value v)
+let%test_unit "values by their shape" =
+  let open struct type person = { name : string; age : int } [@@warning "-unused-field"] end in
+  shown "int" "42" 42;
+  shown "string" {|"a\nb"|} "a\nb";
+  shown "text stays text" {|"café ☕ it's \"ok\" \255"|} "café ☕ it's \"ok\" \255";
+  shown "float" "1.5" 1.5;
+  shown "list" "[1; 2; 3]" [ 1; 2; 3 ];
+  shown "strings" {|["a"; "b"]|} [ "a"; "b" ];
+  shown "pair" {|("a", 1)|} ("a", 1);
+  shown "record" {|("ada", 36)|} { name = "ada"; age = 36 };
+  shown "int64" "7L" 7L
+let%test "a value that contains itself ends" =
+  let rec ring = 1 :: 2 :: ring in
+  String.length (value ring) < 5000
+let%test "functions and big trees are survivable" =
+  let open struct type tree = Leaf | Node of tree * int * tree end in
+  let rec grow n = if n = 0 then Leaf else Node (grow (n - 1), n, grow (n - 1)) in
+  value (fun x -> x + 1) <> "" && String.length (value (grow 12)) < 5000
 
 let is_function v =
   let v = Obj.repr v in

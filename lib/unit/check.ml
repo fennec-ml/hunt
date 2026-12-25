@@ -40,6 +40,10 @@ let median_ms ?(runs = 9) f =
   let half_way = look () in
   let others = List.init (runs - (runs / 2)) run in
   median (some @ others) /. median [ before; half_way; look () ]
+(* the time of the CPU, for it is the same on every machine *)
+let%fixture compute ms = let until = Sys.time () +. (ms /. 1000.) in while Sys.time () < until do () done
+let%test "median_ms is of a computer of today" = Hunt_unit.with_env [ ("HUNT_SLOWNESS", "10") ] (fun () -> median_ms ~runs:3 (fun () -> compute 5.)) < 2.
+let%test "and of what a function sleeps too [budget 1s: it sleeps]" = Hunt_unit.with_env [ ("HUNT_SLOWNESS", "1") ] (fun () -> median_ms ~runs:3 (fun () -> Unix.sleepf 0.005)) >= 4.
 
 let allocated f =
   ignore (Sys.opaque_identity (f ()));
@@ -48,6 +52,7 @@ let allocated f =
   let from = words () in
   ignore (Sys.opaque_identity (f ()));
   int_of_float (words () -. from -. none)
+let%test "words allocated" = allocated (fun () -> ()) = 0 && allocated (fun () -> List.init 10 Fun.id) >= 30 && allocated (fun () -> Bytes.create 100_000) > 10_000
 
 let describe = function
   | Check_failed m | Failure m | Endless m -> m

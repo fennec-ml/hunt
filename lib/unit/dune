@@ -16,6 +16,8 @@
   (names hunt_unit_stubs hunt_clock))
  (js_of_ocaml
   (javascript_files hunt_unit_stubs.js))
+ (preprocess
+  (pps untested))
  (private_modules
   check
   registry

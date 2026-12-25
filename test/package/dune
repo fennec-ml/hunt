@@ -1,0 +1,12 @@
+; A package whose tests stand beside its code: they run in its checkout, and whoever installs it gets neither them nor hunt. shop is
+; what doc/packages.mld says to write.
+
+(data_only_dirs shop)
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree shop)
+  (package hunt))
+ (action
+  (run sh %{dep:package.sh} %{lib:hunt:META})))

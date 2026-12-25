@@ -35,6 +35,13 @@ let lines a b =
   keep 0 !head
   @ middle (Array.sub a !head (n - !head - !tail)) (Array.sub b !head (m - !head - !tail))
   @ keep (n - !tail) !tail
+let%fixture apply edits = List.filter_map (function Keep l | Add l -> Some l | Drop _ -> None) edits
+let%fixture undo edits = List.filter_map (function Keep l | Drop l -> Some l | Add _ -> None) edits
+let%prop "the edits lead from one to the other" = fun (a : int list) (b : int list) ->
+  let small l = List.filteri (fun i _ -> i < 60) l |> List.map (fun n -> string_of_int (abs n mod 4)) in
+  let a = small a and b = small b in
+  let edits = lines a b in
+  apply edits = b && undo edits = a
 
 (* unchanged lines more than [context] away from a change become one "…" line *)
 let render ?(context = 3) ~expected ~got () =
@@ -72,3 +79,32 @@ let strings ~expected ~got =
     let body = render ~expected ~got () in
     "- expected\n+ got\n" ^ String.sub body 0 (String.length body - 1)
   else one_line expected got
+let%golden "a changed line in its surroundings" =
+  let text k = String.concat "\n" (List.init 12 (fun i -> if i = 6 then k else Printf.sprintf "line %d" i)) in
+  strings ~expected:(text "old") ~got:(text "new")
+  [@@is {|
+    - expected
+    + got
+      ...
+      line 3
+      line 4
+      line 5
+    - old
+    + new
+      line 7
+      line 8
+      line 9
+      ...
+    |}]
+let%golden "one line: a mark where they part" = strings ~expected:"Product #8 left" ~got:"Product #7 left"
+  [@@is {|
+    expected: "Product #8 left"
+    got:      "Product #7 left"
+                        ^
+    |}]
+let%golden "a trailing space can be seen" = strings ~expected:"total: 5" ~got:"total: 5 "
+  [@@is {|
+    expected: "total: 5"
+    got:      "total: 5 "
+                       ^
+    |}]

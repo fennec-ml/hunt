@@ -23,6 +23,9 @@ let printed ?(errors = false) f =
       flush ();
       diverted 1 (if errors then fun () -> diverted 2 f else f);
       Build.read file)
+let%test "what is printed, errors too" =
+  let speak () = print_string "a"; prerr_string "b"; Printf.printf "c"; Format.eprintf "d" in
+  printed ~errors:true speak |> String.length = 4 && printed (fun () -> print_string "a"; Format.printf "@[c@]") = "ac"
 
 let with_env vars f =
   let set (name, value) = match value with Some v -> Sys_stubs.setenv name v | None -> Sys_stubs.unsetenv name in
@@ -30,6 +33,11 @@ let with_env vars f =
   Fun.protect ~finally:(fun () -> List.iter set (List.rev before)) (fun () ->
       List.iter (fun (name, value) -> set (name, if value = "" then None else Some value)) vars;
       f ())
+let%test "tests run in UTC" = (Unix.localtime 0.).tm_hour = 0 && with_env [ ("TZ", "UTC-2") ] (fun () -> (Unix.localtime 0.).tm_hour) = 2 && (Unix.localtime 0.).tm_hour = 0
+let%test "variables, and as they were" =
+  let seen () = (Sys.getenv_opt "HUNT_A", Sys.getenv_opt "HOME" <> None) in
+  let before = seen () in
+  with_env [ ("HUNT_A", "1"); ("HOME", "") ] seen = (Some "1", false) && seen () = before && before = (None, true)
 
 let files ?(ending = "") under =
   let rec look path = match Sys.is_directory path with
@@ -48,3 +56,7 @@ let lines_with text files =
       |> List.mapi (fun i l -> if Text.contains l text then Some (Printf.sprintf "%s:%d: %s" file (i + 1) (String.trim l)) else None)
       |> List.filter_map Fun.id)
     files
+let%test "a rule about the source" =
+  with_files [ ("a/one.ml", "let x = 1\nlet y = failwith \"no\"\n"); ("a/notes.txt", "failwith"); ("two.ml", "") ] @@ fun dir ->
+  lines_with "failwith" (files ~ending:".ml" dir) = [ dir ^ "/a/one.ml:2: let y = failwith \"no\"" ]
+  && match files "nowhere" with _ -> false | exception Check.Check_failed m -> Hunt_unit.contains m "nowhere"

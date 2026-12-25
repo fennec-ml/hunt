@@ -1,7 +1,11 @@
 # Unreleased
 
-- A library with `let%prop` that does not name `hunt.prop` hears so: `Unbound module Let_prop_needs_the_library_hunt_prop`. It was
-  `Unbound module Hunt_prop`, and the README did not say it either.
+- hunt can stay with you: `hunt.ppx` is a backend for dune's `instrumentation`, so a package has its tests beside its code, and whoever installs
+  it gets neither the tests nor hunt. The page `packages` of the documentation has the few lines that it takes.
+- `let%prop` needs no more than `hunt.ppx`. A library with properties had to name `hunt.prop` as well.
+- A failure in a file that dune's `copy_files#` copied quotes the right line, and `HUNT_UPDATE=1` puts a golden where it belongs. Both were one line
+  off, and the source was damaged.
+- The tests of hunt.unit stand in hunt.unit, beside what they test.
 - The README says what hunt is for and how fast it is beside others. Its tables are pages of the documentation now, `toolbox` and `running`.
 - `Browser.passkeys` gives a page a device that holds passkeys, so signing in with one can be tested like anything else.
 - An inline test that does not end is stopped after 30 seconds, on a CI machine or in a program of its own after 300, and one with a

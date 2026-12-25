@@ -1,0 +1,14 @@
+; The tests that stand in hunt.unit: the same files, compiled once more and with their tests, by the hunt that they are part of.
+
+(copy_files#
+ (files ../../lib/unit/*.{ml,mli})
+ (only_sources true))
+
+(library
+ (name itself)
+ (modules :standard \ hunt_unit)
+ (libraries hunt.unit unix)
+ (inline_tests
+  (deps golden.txt))
+ (preprocess
+  (pps hunt.ppx)))

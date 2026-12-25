@@ -1,0 +1,78 @@
+{0 Tests in a package that others install}
+
+An application lists [hunt.ppx] in its [(preprocess ...)] and is done: nobody depends on it, and a release build drops its tests.
+
+A package on opam has more to look after. Whoever installs it should not get hunt, not even as something to download. With what
+follows hunt is a dependency for tests alone, the tests still stand beside the code, and [dune test] still runs them.
+
+{1 The dune files}
+
+hunt is dune's {e instrumentation}: a ppx that is used where someone asks for it, and need not be installed where nobody does. Each
+library says that it can have it:
+
+{v
+(library
+ (public_name shop)
+ (preprocess (pps untested))
+ (inline_tests (backend hunt.ppx))
+ (instrumentation (backend hunt.ppx)))
+v}
+
+[dune-workspace], beside [dune-project], asks for it. So it is there in every checkout, for you, for your editor and for CI. The last line
+keeps the tests in a release build of the checkout too, which is how opam runs them:
+
+{v
+(lang dune 3.17)
+(instrument_with hunt.ppx)
+(env (_ (inline_tests enabled)))
+v}
+
+[untested] is a small library of your own that takes the tests out where hunt is not there to do anything with them. It is private, so
+it is not installed either. In a folder [untested], a [dune]
+
+{v
+(library
+ (name untested)
+ (kind ppx_rewriter)
+ (libraries ppxlib))
+v}
+
+and [untested.ml]:
+
+{v
+open Ppxlib
+
+let is_test item =
+  match item.pstr_desc with
+  | Pstr_extension (({ txt = "test" | "test_unit" | "prop" | "golden" | "fixture"; _ }, _), _) -> true
+  | _ -> false
+
+let without_tests =
+  object
+    inherit Ast_traverse.map as super
+    method! structure items = super#structure (List.filter (fun item -> not (is_test item)) items)
+  end
+
+let () = Driver.register_transformation "untested" ~impl:without_tests#structure
+v}
+
+{1 The opam file}
+
+opam builds from the same files, [dune-workspace] included, so it has to be told of another one that does not ask for hunt. That is a file
+[release.workspace] with the line [(lang dune 3.17)] and nothing else. The tests get a build folder of their own, or what is installed
+would be the library with its tests. In [shop.opam.template]:
+
+{v
+build: [
+  ["dune" "subst"] {dev}
+  ["dune" "build" "-p" name "-j" jobs "--workspace" "release.workspace" "@install" "@doc" {with-doc}]
+  ["dune" "build" "-p" name "-j" jobs "--build-dir" "_test" "@runtest"] {with-test}
+]
+v}
+
+and in [dune-project] the dependency is [(hunt :with-test)].
+
+{1 Whether it holds}
+
+[META.shop] in [_build/default] says what your library needs. Built as opam does it, there is no [hunt] in it. The tests of hunt do this
+with a package of their own, [test/package].

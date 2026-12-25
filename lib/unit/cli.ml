@@ -30,6 +30,9 @@ let usage =
   \  --headed           show the browser\n\
   \  --screenshots DIR  a picture of each failing page (HUNT_SCREENSHOTS)\n\
   \  --color, --no-color, --ascii\n"
+let%test "every option is in the usage" =
+  List.for_all (Hunt_unit.contains usage)
+    [ "--grep"; "--only-file"; "--list"; "--verbose"; "--bail"; "--manual"; "--jobs"; "--retries"; "--timeout"; "--headed"; "--screenshots" ]
 
 let parse args =
   let int flag v k = match int_of_string_opt v with Some n when n >= 0 -> k n | _ -> Error (Printf.sprintf "%s wants a number, not %S" flag v) in
@@ -58,6 +61,13 @@ let parse args =
     | other :: _ -> Error (Printf.sprintf "unknown option %S" other)
   in
   go default args
+let%test "options" =
+  match parse [ "--grep"; "login"; "--jobs"; "3"; "--bail"; "--timeout"; "0.5" ] with
+  | Ok o -> o.grep = Some "login" && o.jobs = Some 3 && o.bail && o.timeout = Some 0.5
+  | Error _ -> false
+let%fixture wrong args needle = match parse args with Ok _ -> false | Error m -> Hunt_unit.contains m needle
+let%test "a mistake is named" =
+  wrong [ "--gerp"; "x" ] "--gerp" && wrong [ "--jobs"; "many" ] "many" && wrong [ "--grep" ] "wants a value" && wrong [ "--timeout"; "-1" ] "-1"
 
 let instead = ref None
 

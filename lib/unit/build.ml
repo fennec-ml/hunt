@@ -36,10 +36,29 @@ let workspace () = Option.map (fun p -> p.workspace) (here ())
 let outside_sandbox p =
   let inside = p.workspace ^ "/" and context = List.nth (List.rev (String.split_on_char '/' p.context)) 0 in
   (if String.starts_with ~prefix:inside p.root then after inside p.root else p.root) / context / p.dir
+let%test_unit "where dune runs a test" =
+  let of_place (p : place) = (p.workspace, p.root, p.dir, outside_sandbox p) in
+  let is what expected found = Hunt_unit.check_eq what ~expected:(Some expected) ~got:(Option.map of_place found) in
+  let told = ("/w", "/out/default") in
+  is "in its folder" ("/w", "/w/_build", "a/b", "_build/default/a/b") (split "/w/_build/default/a/b");
+  is "in a sandbox" ("/w", "/w/_build", "a", "_build/default/a") (split "/w/_build/.sandbox/4f/default/a");
+  is "in a build folder of another name" ("/w", "/w/_build-fast", "a", "_build-fast/default/a") (split "/w/_build-fast/default/a");
+  is "in one elsewhere" ("/w", "/out", "a", "/out/default/a") (split ~told "/out/default/a");
+  is "in a sandbox of that" ("/w", "/out", "a", "/out/default/a") (split ~told "/out/.sandbox/4f/default/a");
+  is "told of another build" ("/v", "/v/_build", "a", "_build/default/a") (split ~told "/v/_build/default/a");
+  Hunt_unit.check "not by dune" (split "/w/a" = None)
 
 let kept_dir () = Option.map outside_sandbox (here ())
 
 let source_dir () = match here () with Some p -> p.workspace / p.dir | None -> Sys.getcwd ()
+(* dune says the build folder as it was told, the system the current one without links: on macOS they differ below /tmp *)
+let%test "behind a link" =
+  Hunt_unit.with_files [ ("out/default/a/there", "") ] @@ fun dir ->
+  Unix.symlink "out" (dir ^ "/link");
+  let before = Sys.getcwd () in
+  Fun.protect ~finally:(fun () -> Sys.chdir before) @@ fun () ->
+  Sys.chdir (dir ^ "/link/default/a");
+  Hunt_unit.with_env [ ("DUNE_SOURCEROOT", "/w"); ("INSIDE_DUNE", dir ^ "/link/default") ] (fun () -> source_dir ()) = "/w/a"
 
 let is_file f = Sys.file_exists f && not (Sys.is_directory f)
 let is_ours file = is_file (match here () with Some p -> p.workspace / file | None -> file)

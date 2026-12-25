@@ -20,6 +20,20 @@ let rec library_has_tests dir =
       else (not (skipped name || String.contains name '.')) && Sys.is_directory path && (not (Sys.file_exists (path ^ "/dune"))) && library_has_tests path)
     (entries dir)
 
+(* the folders whose files a dune file has copied to its own, [(copy_files# ../../lib/*.ml)]: they are tested there *)
+let copied ~from dune =
+  let rec to_ dir path =
+    if String.starts_with ~prefix:"../" path then to_ (Filename.dirname dir) (String.sub path 3 (String.length path - 3))
+    else if dir = "" || dir = "." then path
+    else dir ^ "/" ^ path
+  in
+  if not (Text.contains dune "(copy_files" && Text.contains dune "(inline_tests") then []
+  else List.filter_map (fun word -> if String.starts_with ~prefix:"../" word then Some (Filename.dirname (to_ from word)) else None)
+         (String.split_on_char ' ' (String.map (function '\n' | '(' | ')' -> ' ' | c -> c) dune))
+let%test "what is copied is tested where it is copied to" =
+  copied ~from:"test/itself" "(copy_files#\n (files ../../lib/unit/*.ml))\n(library (inline_tests))" = [ "lib/unit" ]
+  && copied ~from:"a" "(library (inline_tests (deps ../b/c)))" = []
+
 let find ~files =
   match Build.workspace () with
   | None -> []
@@ -34,6 +48,7 @@ let find ~files =
         &&
         match Build.read (path ^ "/dune") with
         | dune ->
+          List.iter (fun folder -> Hashtbl.replace ran folder ()) (copied ~from:dir dune);
           Text.contains dune "(library" && Text.contains dune "(preprocess" && (not (Text.contains dune "(inline_tests")) && library_has_tests path
         | exception Sys_error _ -> false
       in
@@ -46,4 +61,5 @@ let find ~files =
         (if stray then dir :: found else found)
         names
     in
-    List.rev (walk "" [])
+    let found = walk "" [] in
+    List.rev (List.filter (fun dir -> not (Hashtbl.mem ran dir)) found)

@@ -51,7 +51,6 @@ opam install hunt
 ```dune
 (library
  (name shop)
- (libraries hunt.prop) ; only for let%prop
  (inline_tests)
  (preprocess (pps hunt.ppx)))
 ```
@@ -63,6 +62,9 @@ let total prices = List.fold_left ( + ) 0 prices
 let%test "an empty cart costs nothing" = total [] = 0
 let%prop "the order does not matter" = fun (prices : int list) -> total prices = total (List.rev prices)
 ```
+
+A release build drops them all. If others install your library, [a few lines more](https://ocaml.org/p/hunt/latest/doc/packages.html) keep hunt out of their way
+altogether.
 
 **Against the running program.** The same lines in a folder of its own, and how to start it. hunt picks a free port, waits until it answers, and gives each test file an
 instance for itself:
