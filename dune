@@ -1,1 +1,0 @@
-(library (name c) (preprocess (pps ppxlib.metaquot)))
