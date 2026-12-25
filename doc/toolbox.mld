@@ -1,0 +1,69 @@
+{0 The toolbox}
+
+What a project tends to write by hand is there: elements named as a person would, stand-ins, another time, another visitor.
+
+{1 Naming an element, and the surroundings of a test}
+
+All of them name the elements of a page the same way, as a person would: [button=Save], [link=Orders], [dialog=Cart] and every other
+role with its name, [label=Email], [text=Sign in], [button^=Remove] for how it begins and [text*=total] for a part. Or CSS,
+[li:has-text("Pears") button], [li nth=-1], and [dialog=Cart >> button=Pay] for one inside the other. An inline test asks the same of
+HTML that a function returns: [Page.texts "li" (render cart) = \[ "Pears"; "Plums" \]].
+
+Around them: [Hunt.Stub] stands in for the services your program calls (HTTP, WebSockets, mail), and [Hunt.Clock] is a clock the test
+moves, for an hour of retries in no time.
+
+A program whose data takes long to make has it made once: [Hunt.App.prepared] fills a folder, and each test file's instance gets
+a copy, which costs next to nothing on a file system that shares content.
+
+The program under test can live at another time, whatever it is written in. The pages it serves live there with it:
+
+{@ocaml skip[
+let year_end = Hunt.App.command ~at_time:"2026-12-31T23:59:30" (fun port -> …)
+
+let () = Hunt.Http.suite "the login runs out" ~app:year_end (fun () ->
+    submit "/login" [ … ];
+    advance 3600.;
+    get "/home" ~expect:[ redirect_to "/login" ])
+]}
+
+A plain function gives an inline test its surroundings, and takes them back afterwards:
+
+{table
+  {tr {td [at_time "2026-12-31T23:59" f]} {td It is then, for whatever asks for the time of day; the clock goes on from there.}}
+  {tr {td [with_env \[ ("SHOP_URL", "…") \] f]} {td These environment variables.}}
+  {tr {td [with_files \[ ("a.txt", "…") \] f]} {td A folder of its own.}}
+  {tr {td [printed (fun () -> …)]} {td What it wrote, C code and started programs included.}}
+  {tr {td [raised (fun () -> …)]} {td The exception.}}
+  {tr {td [allocated f < 20], [median_ms f < 3.]} {td A limit on work. Both hold on a busy machine too, and on a slow one.}}
+  {tr {td [lines_with "Printf.eprintf" (files ~ending:".ml" "../src") = \[\]]} {td A rule about the source.}}
+}
+
+{1 In the browser}
+
+The mouse and the keyboard are the browser's own, so a page gets the events a person would cause. What else a project tends to
+write by hand is there:
+
+{table
+  {tr {td [remembered "ada" login]} {td Log in once; every other test starts from the result.}}
+  {tr {td [another ~name:"bob" page]} {td A second user in the same test.}}
+  {tr {td [intercept "https://js.stripe.com/*" answer]} {td Answer a request yourself, or refuse it. A path alone is the app's.}}
+  {tr {td [at_time], [advance 3600.]} {td Stop the page's clock, and let an hour of its timers pass at once. The cookies grow older with it.}}
+  {tr {td [surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …]} {td Another visitor.}}
+  {tr {td [passkeys]} {td A device that holds passkeys: it makes one and signs with it, and no window asks for a finger.}}
+  {tr {td [unanswered (click "button=Pay" …)]} {td Hold back requests and socket messages, to see what a page shows until the answer comes.}}
+  {tr {td [hold "button=Hold to send" (…)]} {td The mouse stays down during these steps.}}
+  {tr {td [repeat (click …) ~until:(…)]} {td Again, until it works: a button that is there before its script.}}
+  {tr {td [expect_fits]} {td Nothing sticks out sideways; a failure names what does.}}
+  {tr {td [paste], [read_clipboard], [read_sent]} {td A clipboard for each page, and what went over its WebSockets.}}
+  {tr {td [Browser.always (…)]} {td What every page of every test starts with.}}
+  {tr {td [picture "cart-phone"]} {td A picture to look at, only with [--screenshots].}}
+  {tr {td [accept_dialogs], [expect_dialog]} {td [confirm] and [prompt]. No dialog ever holds a test up.}}
+  {tr {td [opened_by (click "text=Receipt")], [downloaded_by (click "text=Export")]} {td The new tab, the file.}}
+  {tr {td [expect_screenshot "home"]} {td A picture kept beside the test.}}
+  {tr {td [Hunt.Http.(post "/api/orders" …)]} {td Requests to the same app, the quickest way to what a test needs before it starts.}}
+  {tr {td [expect_no_errors]} {td Nothing was logged, thrown, or missing: scripts, styles, pictures.}}
+}
+
+Every test starts from the same place, whatever the machine is set to: light colours, pages asked for in English, a window of 1280 by 800.
+A page has no internet, so no test depends on it: answer such addresses with [intercept]. [shop.test] and any other name in [.test]
+is this machine.

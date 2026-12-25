@@ -4,4 +4,5 @@
  (name hunt_prop)
  (public_name hunt.prop)
  (synopsis "Property tests: let%prop")
+ (wrapped false)
  (libraries hunt.unit qcheck-core))

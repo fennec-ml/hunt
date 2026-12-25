@@ -1,5 +1,8 @@
 # Unreleased
 
+- A library with `let%prop` that does not name `hunt.prop` hears so: `Unbound module Let_prop_needs_the_library_hunt_prop`. It was
+  `Unbound module Hunt_prop`, and the README did not say it either.
+- The README says what hunt is for and how fast it is beside others. Its tables are pages of the documentation now, `toolbox` and `running`.
 - `Browser.passkeys` gives a page a device that holds passkeys, so signing in with one can be tested like anything else.
 - An inline test that does not end is stopped after 30 seconds, on a CI machine or in a program of its own after 300, and one with a
   budget not before a hundred times that. It fails with the line it was at, a property with the value it was trying, and the others go

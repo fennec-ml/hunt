@@ -1,0 +1,72 @@
+{0 Running tests}
+
+{1 Options}
+
+[dune test] prints failures in full and one line per library. For more, set a variable or run the test program with an option;
+each failure prints the command that repeats it.
+
+{table
+  {tr {td [HUNT_GREP=text], [--grep text]} {td Only tests whose name contains the text.}}
+  {tr {td [HUNT_VERBOSE=1], [--verbose]} {td Passing tests too.}}
+  {tr {td [HUNT_UPDATE=1]} {td Accept goldens in files, and screenshots.}}
+  {tr {td [HUNT_SEED=7], [HUNT_COUNT=10000]} {td Other values, and more of them, for properties.}}
+  {tr {td [HUNT_NOW=2027-03-01]} {td Run on another day, your program and its pages too, to find the test that only passes this year.}}
+  {tr {td [HUNT_TZ=Europe/Berlin]} {td Run in another time zone. Otherwise it is UTC, whatever the machine is set to.}}
+  {tr {td [HUNT_REPORT=dir]} {td A JUnit file and a JSON-lines file for each runner.}}
+  {tr {td [HUNT_SCREENSHOTS=dir], [--screenshots dir]} {td A picture of each page a browser test failed on, and those a test takes with [picture].}}
+  {tr {td [HUNT_URL=https://…]} {td Test this address and start nothing.}}
+  {tr {td [HUNT_INTERNET=1]} {td Browser tests may reach the internet.}}
+  {tr {td [HUNT_KEEP_FAILED=1]} {td Keep the folder of a system test that failed.}}
+  {tr {td [HUNT_BUDGET_MS=100]} {td Another time budget for inline tests, which counts on a CI machine too.}}
+  {tr {td [HUNT_LIMIT_S=5]} {td Another limit for an inline test that does not end, instead of the 30 or 300 s; [0] for none, in a debugger say.}}
+  {tr {td [HUNT_SLOWNESS=5]} {td Budgets and limits five times as long, instead of as this machine is slower: for a program that was built to be slow.}}
+  {tr {td [CHROME=/path]} {td The browser to use.}}
+}
+
+[dune] passes no options on, and does not run again what already passed: [HUNT_COUNT=10000 dune test --force].
+
+{1 Many libraries}
+
+dune links and starts a runner for each library with [(inline_tests)]. In a project of dozens of libraries that takes longer
+than all the tests in them, on macOS above all, where the system checks every new program before its first start. One runner
+can do it for all: leave [(inline_tests)] out of the libraries and name them in one place.
+
+{v
+; test/all/dune, beside a main.ml of one line: let () = Hunt_unit.main ~libraries:true ()
+(test
+ (name main)
+ (link_flags (-linkall))
+ (libraries hunt.unit shop cart accounts))
+v}
+
+40 libraries with 200 tests each, all depending on one of them (M5, [bench/scale.sh 40]):
+
+{table
+  {tr {th } {th a runner each} {th one runner} {th one, [(modes byte)]}}
+  {tr {td everything, from nothing} {td 23 s} {td 11 s} {td 5 s}}
+  {tr {td after an edit in the library all others use} {td 22 s} {td 8 s} {td 3 s}}
+}
+
+Each test still runs in its library's folder; files it reads go into the runner's [(deps)]. A library may keep its
+[(inline_tests)] and is then left to its own runner. That is the place for tests that need a process to themselves: ones that
+call [Unix.fork], which OCaml refuses once any test has started a domain, and those of a library that only exists as bytecode,
+which dune leaves out of a native runner without a word. A library with inline tests that no runner runs is named at the end
+of the run.
+
+{1 What a run guarantees}
+
+{b Slow unit tests fail.} An inline test has 50 ms of its own time, however loaded the machine is, and as much more on a slow
+machine as that is slower. One that needs more says why in its name: ["inflates the index \[budget 400ms: 9 MB of zlib\]"].
+That is for you while you write it: on a CI machine no test is too slow.
+
+{b A test that does not end is told.} An inline test has 30 seconds, and 300 on a CI machine or in a program of its own, where it
+may start servers and wait for processes. One with a budget has at least a hundred times that. Then it is stopped and fails with
+the line it was at, and the others go on. One that waits in C, for a lock say, cannot be stopped from inside: it ends its process,
+which says which test it was.
+
+{b Nothing leaks.} Programs a test starts end with it, and so does whatever they started. That holds for a run that is
+interrupted too, or killed, as dune does in watch mode when the next change comes.
+
+{b Nothing sleeps.} Every wait has a condition and a limit, and says what it was waiting for when the limit is reached. Limits
+are for a computer of today. Before hunt gives up it looks how fast this one is at the moment: a small board, an emulated CPU or
+a container with a tenth of one has as much more time as it is slower, and the failure says so.

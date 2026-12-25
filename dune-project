@@ -17,11 +17,11 @@
 
 (package
  (name hunt)
- (synopsis "All the testing an OCaml project needs, in one package")
+ (synopsis "Every kind of test, from one function to a real browser, without waiting")
  (description
-  "Unit, property, golden, HTTP, browser and system tests with one setup and one command. Inline tests sit beside the code and show both sides of a failed comparison; HTTP and browser tests run against your own program, started for them; a release build drops them all.")
+  "One package tests everything an OCaml project has: inline tests, properties, golden files, HTTP, a real browser and whole programs, with one setup, one command and one kind of report. A failure shows both sides, the line and every step that led there. Browser tests need no driver and take less than half the time of Playwright. HTTP, browser and system tests start your program themselves, in whatever language it is written. A release build drops every test.")
  (tags
-  (test inline-tests property-based-testing browser http golden))
+  (test testing inline-tests property-based-testing browser-testing e2e http golden snapshot))
  (depends
   (ocaml
    (>= 5.2))

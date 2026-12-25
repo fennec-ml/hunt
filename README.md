@@ -1,7 +1,13 @@
-# hunt
+<img src="https://raw.githubusercontent.com/fennec-ml/hunt/main/.github/scene.png" alt="hunt. Every kind of test. No waiting. A fennec leaps at a beetle in the sand.">
 
-All the testing an OCaml project needs, in one package: from an assertion beside the code to a real browser, with one
-setup, one command and one kind of report.
+**A fennec hears a beetle under the sand, and lands on it in one leap.** hunt does that with bugs. One package tests everything an OCaml project has, from a single
+function to a click in a real browser, so fast that you run it after every change.
+
+- **One tool for all of it.** Inline tests, properties, golden files, HTTP, browser and whole programs: one setup, one command, one kind of report.
+- **Faster than what you know.** Browser tests take less than half the time of Playwright. Thousands of unit tests in dozens of libraries are done two seconds after an edit.
+- **It tells you why.** A failed test shows both sides, the line, and every step that led there, without a message from you.
+- **For any server.** HTTP, browser and system tests start your program themselves, whatever language it is written in.
+- **Free in production.** A release build drops every test, so they live right beside the code they check.
 
 ```ocaml
 let%test "a code is six digits" = String.length (code ~seed:7) = 6
@@ -13,7 +19,7 @@ let%http "a login lasts" = fun () ->
   get "/home" ~expect:[ status 200; html_text "h1" "Hello, ada" ]
 
 let%browser "adding to the cart" = fun page ->
-  page |> goto "/shop" |> click "text=Add to cart" |> expect_text ".cart .count" "1" |> ignore
+  page |> goto "/shop" |> click "button=Add to cart" |> expect_text ".cart .count" "1" |> ignore
 
 let%system "the port is free again after a crash" = fun sb ->
   let port = free_port sb in
@@ -23,7 +29,7 @@ let%system "the port is free again after a crash" = fun sb ->
   wait_until (fun () -> not (port_open port))
 ```
 
-A test that fails tells you why, without a message from you:
+When one fails, you know what to fix:
 
 ```
   FAIL  a new author can edit (0.1ms) (src/user.ml:41)
@@ -34,23 +40,32 @@ A test that fails tells you why, without a message from you:
      right: 1200
 ```
 
-## Set up
+## Start
 
 ```
 opam install hunt
 ```
 
-A library's own tests live in its source files:
+**Beside the code.** A few lines in a library's `dune`, and its source files can hold their own tests:
 
 ```dune
-; src/dune
 (library
  (name shop)
+ (libraries hunt.prop) ; only for let%prop
  (inline_tests)
  (preprocess (pps hunt.ppx)))
 ```
 
-Tests of the running program live in a folder of their own, with the same stanza:
+```ocaml
+(* src/shop.ml *)
+let total prices = List.fold_left ( + ) 0 prices
+
+let%test "an empty cart costs nothing" = total [] = 0
+let%prop "the order does not matter" = fun (prices : int list) -> total prices = total (List.rev prices)
+```
+
+**Against the running program.** The same lines in a folder of its own, and how to start it. hunt picks a free port, waits until it answers, and gives each test file an
+instance for itself:
 
 ```dune
 ; test/dune
@@ -62,7 +77,7 @@ Tests of the running program live in a folder of their own, with the same stanza
 ```
 
 ```ocaml
-(* test/app.ml: how to start it, on a port hunt picks *)
+(* test/app.ml *)
 let () = Hunt.app (Hunt.App.command (fun port -> [ "../bin/server.exe"; "--port"; string_of_int port ]))
 
 (* test/login_test.ml *)
@@ -70,176 +85,77 @@ open Hunt.Http
 let%http "the front page" = fun () -> get "/" ~expect:[ status 200; is_html ]
 ```
 
-`dune test` runs everything. A release build (`dune build --profile release`) drops every test and every fixture, so nothing
-of hunt ends up in what you ship.
+`dune test` runs everything. A server in another language is one line away: `[ "python3"; "-m"; "http.server"; string_of_int port ]`.
 
-## The kinds of test
+## The ladder
 
-| | what it is for |
-|---|---|
-| `let%test "…" = cond` | One condition. When false, it shows the part that was, and both sides of a comparison. |
-| `let%test_unit "…" = expr` | Several checks, with `check` and `check_eq`. Fails when it raises. |
-| `let%golden "…" = text` | Output kept in the source. `dune promote` writes it the first time, and accepts a change. |
-| `let%prop "…" = fun (x : t) -> cond` | Something true of every value. The types choose the generator; a failure shows the smallest value. |
-| `let%fixture x = …` | A value only tests use, dropped with them. |
-| `{@ocaml[ … ]}` in a doc comment | An example that is also a test. |
-| `let%http "…" = fun () -> …` | Requests, sessions, forms, JSON, pages by selector, event streams, WebSockets. `client` is another user, `load` asks many times at once. |
-| `let%browser "…" = fun page -> …` | A real Chrome, no driver to install. Steps wait for what they need. |
-| `let%system "…" = fun sb -> …` | Whole programs, what they read and write, their ports and signals, in a folder that is cleaned up. |
-| `let%system_manual "…"` | The same, only with `--manual`. |
+Take the first kind that can see the mistake.
 
-Take the first kind that can see the mistake: an inline test takes
-microseconds, a request about a millisecond, a browser test about twenty.
+| | finds | takes |
+|---|---|--:|
+| `let%test` `let%test_unit` | what one function gets wrong | microseconds |
+| `let%golden` | what changed in an output, accepted with `dune promote` | microseconds |
+| `let%prop` | the case nobody thought of, cut down to the smallest value that breaks it | about a millisecond |
+| `{@ocaml[ … ]}` in a doc comment | an example that no longer works | microseconds |
+| `let%http` | a wrong redirect, cookie, header, form or page | a millisecond |
+| `let%browser` | what only a person with a mouse would notice, in a real Chrome and without a driver to install | 20 milliseconds |
+| `let%system` | how a program starts, crashes, writes its files and holds its ports | as long as it does |
 
-All of them name the elements of a page the same way, as a person would: `button=Save`, `link=Orders`, `dialog=Cart` and every other
-role with its name, `label=Email`, `text=Sign in`, `button^=Remove` for how it begins and `text*=total` for a part. Or CSS,
-`li:has-text("Pears") button`, `li nth=-1`, and `dialog=Cart >> button=Pay` for one inside the other. An inline test asks the same of
-HTML that a function returns: `Page.texts "li" (render cart) = [ "Pears"; "Plums" ]`.
+## What you no longer build yourself
 
-Around them: `Hunt.Stub` stands in for the services your program calls (HTTP, WebSockets, mail), and `Hunt.Clock` is a clock the test
-moves, for an hour of retries in no time.
+- **Time.** Move the clock of a test, of your server or of a page: `advance 3600.`, and the login has run out. An hour of retries takes no time.
+- **The outside world.** `Hunt.Stub` answers in the place of Stripe, a mail server or a websocket. `intercept` does it inside the page.
+- **People.** Log in once and start every test from there. A second visitor in the same test, a phone, a dark screen, a device offline, a passkey.
+- **Elements by what they say.** `button=Save`, `label=Email`, `dialog=Cart >> button=Pay`, or CSS. Steps wait for what they need.
+- **Data that takes long to make** is made once, and each test file gets its own copy.
+- **Limits that hold.** `allocated f < 20` and `median_ms f < 3.` give the same answer on a busy laptop and on a small server.
+- **Load.** `load` asks many times at once, and says how long it took.
 
-A program whose data takes long to make has it made once: `Hunt.App.prepared` fills a folder, and each test file's instance gets
-a copy, which costs next to nothing on a file system that shares content.
+[The toolbox](https://ocaml.org/p/hunt/latest/doc/toolbox.html) shows all of it.
 
-The program under test can live at another time, whatever it is written in. The pages it serves live there with it:
+## How fast
 
-```ocaml
-let year_end = Hunt.App.command ~at_time:"2026-12-31T23:59:30" (fun port -> …)
-
-let () = Hunt.Http.suite "the login runs out" ~app:year_end (fun () ->
-    submit "/login" [ … ];
-    advance 3600.;
-    get "/home" ~expect:[ redirect_to "/login" ])
-```
-
-A plain function gives an inline test its surroundings, and takes them back afterwards:
+**In the browser.** 144 tests of six steps in 24 files, each file with its own server:
 
 | | |
-|---|---|
-| `at_time "2026-12-31T23:59" f` | It is then, for whatever asks for the time of day; the clock goes on from there. |
-| `with_env [ ("SHOP_URL", "…") ] f` | These environment variables. |
-| `with_files [ ("a.txt", "…") ] f` | A folder of its own. |
-| `printed (fun () -> …)` | What it wrote, C code and started programs included. |
-| `raised (fun () -> …)` | The exception. |
-| `allocated f < 20`, `median_ms f < 3.` | A limit on work. Both hold on a busy machine too, and on a slow one. |
-| `lines_with "Printf.eprintf" (files ~ending:".ml" "../src") = []` | A rule about the source. |
+|---|--:|
+| **hunt** | **3.7 s** |
+| Playwright, as it comes | 8.1 s |
+| Playwright, one worker | 14.1 s |
 
-## In the browser
-
-The mouse and the keyboard are the browser's own, so a page gets the events a person would cause. What else a project tends to
-write by hand is there:
+**Beside the code.** 4,800 tests in 24 libraries, built and run after an edit in the library that all others use:
 
 | | |
-|---|---|
-| `remembered "ada" login` | Log in once; every other test starts from the result. |
-| `another ~name:"bob" page` | A second user in the same test. |
-| `intercept "https://js.stripe.com/*" answer` | Answer a request yourself, or refuse it. A path alone is the app's. |
-| `at_time`, `advance 3600.` | Stop the page's clock, and let an hour of its timers pass at once. The cookies grow older with it. |
-| `surroundings ~dark:true ~mobile:true ~offline:true ~locale:"de-DE" …` | Another visitor. |
-| `passkeys` | A device that holds passkeys: it makes one and signs with it, and no window asks for a finger. |
-| `unanswered (click "button=Pay" …)` | Hold back requests and socket messages, to see what a page shows until the answer comes. |
-| `hold "button=Hold to send" (…)` | The mouse stays down during these steps. |
-| `repeat (click …) ~until:(…)` | Again, until it works: a button that is there before its script. |
-| `expect_fits` | Nothing sticks out sideways; a failure names what does. |
-| `paste`, `read_clipboard`, `read_sent` | A clipboard for each page, and what went over its WebSockets. |
-| `Browser.always (…)` | What every page of every test starts with. |
-| `picture "cart-phone"` | A picture to look at, only with `--screenshots`. |
-| `accept_dialogs`, `expect_dialog` | `confirm` and `prompt`. No dialog ever holds a test up. |
-| `opened_by (click "text=Receipt")`, `downloaded_by (click "text=Export")` | The new tab, the file. |
-| `expect_screenshot "home"` | A picture kept beside the test. |
-| `Hunt.Http.(post "/api/orders" …)` | Requests to the same app, the quickest way to what a test needs before it starts. |
-| `expect_no_errors` | Nothing was logged, thrown, or missing: scripts, styles, pictures. |
+|---|--:|
+| **hunt, one runner for all** | **1.5 s** |
+| alcotest | 6.8 s |
+| hunt, a runner for each library | 7.9 s |
+| ppx_inline_test | 8.0 s |
+| ppx_expect | 12.0 s |
 
-Every test starts from the same place, whatever the machine is set to: light colours, pages asked for in English, a window of 1280 by 800.
-A page has no internet, so no test depends on it: answer such addresses with `intercept`. `shop.test` and any other name in `.test`
-is this machine.
+Most of that time is dune linking and macOS checking new programs, which is why [one runner](https://ocaml.org/p/hunt/latest/doc/running.html) makes such a difference. The tests
+themselves run by the hundred thousand a second. All of it was measured on an Apple M5; `bench/others.sh` and `bench/others_browser.sh` measure yours.
 
-## What to expect from it
+## You can trust it
 
-**It is fast.** Inline tests run by the hundred thousand a second, and a run that takes longer than a tenth of a second is shared
-among processes. Each test file gets its own instance of your program, and as many files run at once as the machine has room
-for, in all runners of a build together. A browser test of six steps takes about 20 ms, a click a little over one: tests take turns in warm browser
-contexts, each in a new tab with nothing left of the one before.
+- **Nothing leaks.** What a test starts ends with it, even when the run is killed.
+- **Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for.
+- **Nothing hangs.** A test that does not end is stopped, named with the line it was at, and the others go on.
+- **Nothing depends on the machine.** Tests run in UTC, in a window of the same size, without the internet, and a slower computer gets as much more time as it is slower.
+- **Slow unit tests fail.** 50 ms is the budget, so a suite that is fast today is fast in two years.
 
-**Slow unit tests fail.** An inline test has 50 ms of its own time, however loaded the machine is, and as much more on a slow
-machine as that is slower. One that needs more says why in its name: `"inflates the index [budget 400ms: 9 MB of zlib]"`.
-That is for you while you write it: on a CI machine no test is too slow.
+## Read on
 
-**A test that does not end is told.** An inline test has 30 seconds, and 300 on a CI machine or in a program of its own, where it
-may start servers and wait for processes. One with a budget has at least a hundred times that. Then it is stopped and fails with
-the line it was at, and the others go on. One that waits in C, for a lock say, cannot be stopped from inside: it ends its process,
-which says which test it was.
+- [The documentation](https://ocaml.org/p/hunt/latest/doc), with an example for nearly everything.
+- [Running tests](https://ocaml.org/p/hunt/latest/doc/running.html): filters, seeds, other time zones, reports for CI.
+- [test/live](test/live) uses every kind against a small site.
 
-**Nothing leaks.** Programs a test starts end with it, and so does whatever they started. That holds for a run that is
-interrupted too, or killed, as dune does in watch mode when the next change comes.
+OCaml 5.2 or later, on Linux and macOS. Browser tests use the Chrome, Chromium or Edge that is there. What a library with inline tests links has no dependencies, and runs under
+js_of_ocaml too.
 
-**Nothing sleeps.** Every wait has a condition and a limit, and says what it was waiting for when the limit is reached. Limits
-are for a computer of today. Before hunt gives up it looks how fast this one is at the moment: a small board, an emulated CPU or
-a container with a tenth of one has as much more time as it is slower, and the failure says so.
+## The family
 
-## Many libraries
+A fennec is the fox of the desert, where OCaml lives. [Fennec](https://github.com/Anonyfox/fennec) is the web framework, and its parts stand on their own feet:
+**hunt** finds the bugs, [**burrow**](https://github.com/fennec-ml/burrow) keeps the data safe, [**paw**](https://github.com/fennec-ml/paw) touches the network.
 
-dune links and starts a runner for each library with `(inline_tests)`. In a project of dozens of libraries that takes longer
-than all the tests in them, on macOS above all, where the system checks every new program before its first start. One runner
-can do it for all: leave `(inline_tests)` out of the libraries and name them in one place.
-
-```dune
-; test/all/dune, beside a main.ml of one line: let () = Hunt_unit.main ~libraries:true ()
-(test
- (name main)
- (link_flags (-linkall))
- (libraries hunt.unit shop cart accounts))
-```
-
-40 libraries with 200 tests each, all depending on one of them (M5, `bench/scale.sh 40`):
-
-| | a runner each | one runner | one, `(modes byte)` |
-|---|---|---|---|
-| everything, from nothing | 23 s | 11 s | 5 s |
-| after an edit in the library all others use | 22 s | 8 s | 3 s |
-
-Each test still runs in its library's folder; files it reads go into the runner's `(deps)`. A library may keep its
-`(inline_tests)` and is then left to its own runner. That is the place for tests that need a process to themselves: ones that
-call `Unix.fork`, which OCaml refuses once any test has started a domain, and those of a library that only exists as bytecode,
-which dune leaves out of a native runner without a word. A library with inline tests that no runner runs is named at the end
-of the run.
-
-## Running
-
-`dune test` prints failures in full and one line per library. For more, set a variable or run the test program with an option;
-each failure prints the command that repeats it.
-
-| | |
-|---|---|
-| `HUNT_GREP=text`, `--grep text` | Only tests whose name contains the text. |
-| `HUNT_VERBOSE=1`, `--verbose` | Passing tests too. |
-| `HUNT_UPDATE=1` | Accept goldens in files, and screenshots. |
-| `HUNT_SEED=7`, `HUNT_COUNT=10000` | Other values, and more of them, for properties. |
-| `HUNT_NOW=2027-03-01` | Run on another day, your program and its pages too, to find the test that only passes this year. |
-| `HUNT_TZ=Europe/Berlin` | Run in another time zone. Otherwise it is UTC, whatever the machine is set to. |
-| `HUNT_REPORT=dir` | A JUnit file and a JSON-lines file for each runner. |
-| `HUNT_SCREENSHOTS=dir`, `--screenshots dir` | A picture of each page a browser test failed on, and those a test takes with `picture`. |
-| `HUNT_URL=https://…` | Test this address and start nothing. |
-| `HUNT_INTERNET=1` | Browser tests may reach the internet. |
-| `HUNT_KEEP_FAILED=1` | Keep the folder of a system test that failed. |
-| `HUNT_BUDGET_MS=100` | Another time budget for inline tests, which counts on a CI machine too. |
-| `HUNT_LIMIT_S=5` | Another limit for an inline test that does not end, instead of the 30 or 300 s; `0` for none, in a debugger say. |
-| `HUNT_SLOWNESS=5` | Budgets and limits five times as long, instead of as this machine is slower: for a program that was built to be slow. |
-| `CHROME=/path` | The browser to use. |
-
-`dune` passes no options on, and does not run again what already passed: `HUNT_COUNT=10000 dune test --force`.
-
-## Requirements
-
-OCaml 5.2 or later, dune 3.17 or later, Linux or macOS. Browser tests need Chrome, Chromium or Edge; `Hunt.Browser.optional ()`
-skips them where there is none.
-
-A library with inline tests links only `hunt.unit`, which has no dependencies, not even `unix`, and works under js_of_ocaml.
-Eio, TLS and the rest come in with `(libraries hunt)`.
-
-## More
-
-The [API documentation](https://ocaml.org/p/hunt/latest/doc) starts at `Hunt`. The tests of [test/live](test/live) use every kind
-against a small site. hunt grew inside [Fennec](https://github.com/fennec-ml/fennec), which tests everything with it; it knows
-nothing of Fennec and works with any server. MIT licensed.
+MIT licensed. Made by [Fox](https://anonyfox.com).

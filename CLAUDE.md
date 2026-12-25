@@ -7,6 +7,7 @@ forms, `lib` the kinds that need a running program.
 dune build @default @runtest   # everything; green before every commit
 bench/scale.sh                 # what hunt costs a project of many libraries
 bench/running.sh               # what it costs to test a running program, over HTTP and in a browser
+bench/others.sh                # the README's numbers beside ppx_expect, alcotest and others; others_browser.sh: beside Playwright
 ```
 
 Compare a benchmark only with another run on the same machine, a moment before or after.
