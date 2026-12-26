@@ -1,8 +1,9 @@
-; Every form the ppx knows, in a library with no more than (inline_tests).
+; Every form the ppx knows. let%prop needs hunt.prop, all others no more than (inline_tests).
 
 (library
  (name forms)
  (modules every doc_example)
+ (libraries hunt.prop)
  (inline_tests)
  (preprocess
   (pps hunt.ppx)))

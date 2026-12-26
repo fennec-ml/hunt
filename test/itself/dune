@@ -11,7 +11,7 @@
 (library
  (name itself)
  (modules :standard \ hunt_unit)
- (libraries hunt.unit unix)
+ (libraries hunt.unit hunt.prop unix)
  (inline_tests
   (deps golden.txt))
  (preprocess

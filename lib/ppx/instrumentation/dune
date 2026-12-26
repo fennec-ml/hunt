@@ -1,0 +1,11 @@
+; hunt.ppx for whoever has it as an instrumentation, see doc/packages.mld. There a build that is not for tests has nothing of hunt, so
+; what properties need comes along.
+
+(library
+ (name hunt_ppx_instrumentation)
+ (public_name hunt.ppx.instrumentation)
+ (synopsis "hunt.ppx as an instrumentation, with properties")
+ (kind ppx_rewriter)
+ (modules)
+ (ppx_runtime_libraries hunt.unit hunt.prop)
+ (libraries hunt.ppx))

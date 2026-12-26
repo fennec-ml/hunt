@@ -2,7 +2,8 @@
 ; more than (inline_tests) beside it.
 ;
 ; dune tells it through the inline_tests cookie whether this build keeps tests: a release build does not, and
-; every test is dropped before the compiler sees it.
+; every test is dropped before the compiler sees it. What it is linked with stays, and is hunt.unit alone, which is for that reason small
+; and without Unix: it may be the page of a browser.
 
 (library
  (name hunt_ppx)
@@ -12,10 +13,10 @@
   (ppx_rewriter
    (cookies
     (inline_tests %{inline_tests}))))
- (ppx_runtime_libraries hunt.unit hunt.prop)
+ (ppx_runtime_libraries hunt.unit)
  (libraries hunt_ppx_rules)
  (instrumentation.backend
-  (ppx hunt.ppx))
+  (ppx hunt.ppx.instrumentation))
  (inline_tests.backend
   (runner_libraries hunt.unit hunt.clock)
   (generate_runner

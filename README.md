@@ -51,6 +51,7 @@ opam install hunt
 ```dune
 (library
  (name shop)
+ (libraries hunt.prop) ; for let%prop
  (inline_tests)
  (preprocess (pps hunt.ppx)))
 ```

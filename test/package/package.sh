@@ -24,4 +24,4 @@ done
 # An app lists hunt.ppx in its (pps ...). In its release is nothing of hunt, C code included: it would ask hunt's clock for the time.
 cd ../app
 dune build --root . --profile release ./server.exe 2>&1
-if nm _build/default/server.exe | grep -i hunt; then echo "a release has this of hunt"; exit 1; fi
+if nm _build/default/server.exe | grep -i 'hunt\|qcheck'; then echo "a release has this of hunt"; exit 1; fi

@@ -7,7 +7,8 @@
   your own that runs inline tests names it beside `hunt.unit`, if a test in it uses `at_time`.
 - `type%fixture`, `exception%fixture` and `module%fixture` are for what only tests use, as `let%fixture` is, and leave a release build with
   them.
-- `let%prop` needs no more than `hunt.ppx`. A library with properties had to name `hunt.prop` as well.
+- `let%prop` needs nothing beside `hunt.ppx` where that is an instrumentation. An app that lists it in its `(pps ...)` names `hunt.prop` as well,
+  as before: what the ppx brings along by itself is part of its release and of its pages.
 - A failure in a file that dune's `copy_files#` copied quotes the right line, and `HUNT_UPDATE=1` puts a golden where it belongs. Both were one line
   off, and the source was damaged.
 - The tests of hunt.unit stand in hunt.unit, beside what they test.
