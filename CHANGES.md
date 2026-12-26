@@ -2,6 +2,8 @@
 
 - hunt can stay with you: `hunt.ppx` is a backend for dune's `instrumentation`, so a package has its tests beside its code, and whoever installs
   it gets neither the tests nor hunt. The page `packages` of the documentation has the few lines that it takes.
+- `type%fixture`, `exception%fixture` and `module%fixture` are for what only tests use, as `let%fixture` is, and leave a release build with
+  them.
 - `let%prop` needs no more than `hunt.ppx`. A library with properties had to name `hunt.prop` as well.
 - A failure in a file that dune's `copy_files#` copied quotes the right line, and `HUNT_UPDATE=1` puts a golden where it belongs. Both were one line
   off, and the source was damaged.

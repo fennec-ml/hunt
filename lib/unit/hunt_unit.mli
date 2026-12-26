@@ -7,7 +7,14 @@
     ]}
 
     One stanza wires a library: [(inline_tests)] and [(preprocess (pps hunt.ppx))]. A [let%test] that is
-    false quotes its own source and shows both sides of the comparison that failed, so it needs no message. *)
+    false quotes its own source and shows both sides of the comparison that failed, so it needs no message.
+
+    What only tests use leaves a release build with them:
+    {[
+      let%fixture sample = { id = 7; items = [ "apple" ] }
+      type%fixture receipt = { of_ : order; paid : bool }
+      module%fixture Orders = Store.Make (Memory)
+    ]} *)
 
 (** {1 Checks, for a [let%test_unit]} *)
 

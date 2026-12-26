@@ -69,19 +69,27 @@ let rec written_out e =
   | Pexp_constraint (e, _) | Pexp_coerce (e, _, _) -> written_out e
   | _ -> false
 
-(** [let%fixture order = { id = 1; items = [] }] is a value only tests use; it leaves a release build with them. *)
+let check_written_out vb =
+  if not (written_out vb.pvb_expr) then
+    Location.raise_errorf ~loc:vb.pvb_loc
+      "let%%fixture: this would be computed whenever the module starts. Write the value out, or make it a function: \
+       let%%fixture name () = ..."
+
+(** [let%fixture order = { id = 1; items = [] }] is a value only tests use; it leaves a release build with them. So do the
+    types, exceptions and modules that only they use: [type%fixture order = { id : int }], [exception%fixture Late],
+    [module%fixture Orders = Make (Memory)]. *)
 let fixture =
   extension "fixture" (fun ~loc -> function
-    | PStr [ ({ pstr_desc = Pstr_value (_, bindings); _ } as item) ] ->
-      List.iter
-        (fun vb ->
-          if not (written_out vb.pvb_expr) then
-            Location.raise_errorf ~loc:vb.pvb_loc
-              "let%%fixture: this would be computed whenever the module starts. Write the value out, or make it a function: \
-               let%%fixture name () = ...")
-        bindings;
+    | PStr [ ({ pstr_desc = Pstr_value _ | Pstr_type _ | Pstr_typext _ | Pstr_exception _ | Pstr_module _ | Pstr_recmodule _; _ } as item) ] ->
+      let rec check item =
+        match item.pstr_desc with
+        | Pstr_value (_, bindings) -> List.iter check_written_out bindings
+        | Pstr_module { pmb_expr = { pmod_desc = Pmod_structure items; _ }; _ } -> List.iter check items
+        | _ -> ()
+      in
+      check item;
       if Strip.dropped () then [] else [ item ]
-    | _ -> Location.raise_errorf ~loc "write it as: let%%fixture name = <value>")
+    | _ -> Location.raise_errorf ~loc "write it as: let%%fixture name = <value>, or type%%fixture, exception%%fixture, module%%fixture")
 
 let rules = [ test; test_unit; prop; golden; fixture; http; browser; system; system_manual ]
 let doctests = Doctest.expand

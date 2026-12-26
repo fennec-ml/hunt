@@ -9,6 +9,23 @@ let%fixture sample = { id = 7; items = [ "apple"; "pear" ] }
 let%fixture larger () = { sample with items = List.init 3 string_of_int }
 let%test "fixtures" = sample.id = 7 && (larger ()).items = [ "0"; "1"; "2" ]
 
+type%fixture receipt = { of_ : order; paid : bool }
+exception%fixture Unpaid of receipt
+
+module%fixture Shop = struct
+  let is_open = true
+  let pay r = if r.paid then r.of_.id else raise (Unpaid r)
+end
+
+module%fixture Ids = Set.Make (Int)
+
+let%test_unit "types, exceptions and modules of the tests" =
+  let receipt = { of_ = sample; paid = false } in
+  Hunt_unit.check_raises "not paid" (fun e -> e = Unpaid receipt) (fun () -> Shop.pay receipt);
+  Hunt_unit.check "open" (Shop.is_open && Ids.mem 7 (Ids.singleton sample.id))
+
+let%prop "a property over such a type" = fun (r : receipt) -> { r with paid = true }.of_ = r.of_
+
 (* ── watching a condition changes neither its types nor its meaning ── *)
 
 module Money = struct
