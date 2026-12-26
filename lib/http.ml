@@ -222,7 +222,18 @@ let pick_form ?action ~page names (forms : Html.form list) =
   let has_all (f : Html.form) = List.for_all (fun n -> List.mem n f.fields) names in
   let goes_to (f : Html.form) = without_query (Option.value f.action ~default:page) in
   match action with
-  | Some _ -> List.find_opt (fun (f : Html.form) -> f.action = action) forms
+  | Some wanted -> (
+    match List.find_opt (fun (f : Html.form) -> f.action = action) forms with
+    | Some it -> Some it
+    (* what stands behind the "?" is often an id that no test knows, and then the page says it *)
+    | None -> (
+      match List.filter (fun f -> goes_to f = wanted && has_all f) forms with
+      | [] -> None
+      | one :: others when List.for_all (fun (f : Html.form) -> f.action = one.action) others -> Some one
+      | several ->
+        failwith
+          (Printf.sprintf "%s has several forms for %s; say which with ~action: %s" page wanted
+             (String.concat ", " (List.filter_map (fun (f : Html.form) -> f.action) several)))))
   | None -> (
     let fitting = List.filter has_all forms in
     match List.sort_uniq compare (List.map goes_to fitting) with
@@ -245,12 +256,17 @@ let submit ?headers ?host ?endpoint ?action ?(files = []) ?follow ?timeout ?expe
          (match forms with [] -> "it has no form" | _ -> "it has: " ^ String.concat "; " (List.map (fun (f : Html.form) -> String.concat ", " f.fields) forms)));
   let hidden = match form with Some f -> f.hidden | None -> Html.hidden html in
   let fields = List.filter (fun (k, _) -> not (List.mem_assoc k fields)) hidden @ fields in
-  let action = match action, form with Some a, _ -> a | None, Some { action = Some a; _ } -> a | None, _ -> page in
+  let action = match form, action with Some { action = Some a; _ }, _ -> a | _, Some a -> a | _, None -> page in
   let action = if absolute action || String.starts_with ~prefix:"/" action then action else snd (redirected (Url.parse "") ~from:page action) in
+  let headers =
+    let given = Option.value headers ~default:[] in
+    let url, path = target (session ()) ?endpoint page in
+    if Http_client.find "referer" given = None then ("Referer", Url.origin url ^ path) :: given else given
+  in
   match files, form with
-  | [], Some { meth = "GET"; _ } -> get ?headers ?host ?endpoint ?follow ?timeout ?expect action ~query:fields
-  | [], _ -> post ?headers ?host ?endpoint ?follow ?timeout ?expect action ~form:fields
-  | files, _ -> post ?headers ?host ?endpoint ?follow ?timeout ?expect action ~multipart:(List.map (fun (k, v) -> field k v) fields @ files)
+  | [], Some { meth = "GET"; _ } -> get ~headers ?host ?endpoint ?follow ?timeout ?expect action ~query:fields
+  | [], _ -> post ~headers ?host ?endpoint ?follow ?timeout ?expect action ~form:fields
+  | files, _ -> post ~headers ?host ?endpoint ?follow ?timeout ?expect action ~multipart:(List.map (fun (k, v) -> field k v) fields @ files)
 
 (* ── WebSockets ── *)
 

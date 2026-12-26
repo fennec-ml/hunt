@@ -16,7 +16,12 @@ let%http "a login" = fun () ->
   check "a form that is not there" (fun () -> refused "nick" (fun () -> submit "/login" [ ("nick", "x") ]));
   check "of several forms that fit, the page's own" (fun () -> submit "/notes" [] ~expect:[ body_is "/notes" ]);
   check "or the one that is named" (fun () -> submit "/notes" ~action:"/logout" [] ~expect:[ body_is "/logout" ]);
-  check "never a guess" (fun () -> refused "~action: /tag, /untag" (fun () -> submit "/notes" [ ("tag", "x") ]))
+  check "never a guess" (fun () -> refused "~action: /tag, /untag" (fun () -> submit "/notes" [ ("tag", "x") ]));
+  check "an id in its address is the page's to know, and the page is named as a browser names it" (fun () ->
+      submit "/notes?page=2" ~action:"/drop" [] ~expect:[ body_contains "7 from http://"; body_contains "/notes?page=2" ];
+      submit "/notes" ~action:"/drop" ~headers:[ ("Referer", "/elsewhere") ] [] ~expect:[ body_is "7 from /elsewhere" ];
+      refused "~action: /keep?id=7, /keep?id=8" (fun () -> submit "/notes" ~action:"/keep" []);
+      submit "/notes" ~action:"/keep?id=8" [] ~expect:[ status 404 ])
 
 let%http "bodies" = fun () ->
   check "form" (fun () -> post "/echo" ~form:[ ("a", "1 2"); ("b", "&") ] ~expect:[ body_is "a=1%202&b=%26"; header_is "x-method" "POST" ]);
