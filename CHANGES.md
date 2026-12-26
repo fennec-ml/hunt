@@ -7,6 +7,7 @@
   your own that runs inline tests names it beside `hunt.unit`, if a test in it uses `at_time`.
 - `type%fixture`, `exception%fixture` and `module%fixture` are for what only tests use, as `let%fixture` is, and leave a release build with
   them.
+- QCheck 0.90 or later: `Hunt_prop.Gen` has the names it came with, `oneof_list` and others.
 - `let%prop` needs nothing beside `hunt.ppx` where that is an instrumentation. An app that lists it in its `(pps ...)` names `hunt.prop` as well,
   as before: what the ppx brings along by itself is part of its release and of its pages.
 - A failure in a file that dune's `copy_files#` copied quotes the right line, and `HUNT_UPDATE=1` puts a golden where it belongs. Both were one line

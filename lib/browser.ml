@@ -90,7 +90,7 @@ let optional () = may_lack := true
 (* one try, on a page of its own *)
 let attempt (w : Scenario.world) (case : Hunt_unit.case) (app : App.instance option) body : Failure.t option =
   with_page w ~window:(Hunt_unit.contains case.name "[window]") @@ fun backend ->
-  let base_url, endpoints = match app with Some a -> (Url.origin a.url ^ a.url.path, a.endpoints) | None -> ("", []) in
+  let base_url, endpoints = match app with Some a -> (Url.origin (App.url a) ^ (App.url a).path, App.endpoints a) | None -> ("", []) in
   let trace = ref [] in
   let app_clock = Option.bind app (fun a -> Option.map (fun _ -> { Backend.ahead = (fun () -> Option.get (App.moved a)); advance = App.advance a }) (App.moved a)) in
   let page () =

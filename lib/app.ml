@@ -131,6 +131,8 @@ let rec with_instance ?(timeout = 30.) app f =
     in
     on_a_port 5
 
+let url instance = instance.url
+let endpoints instance = instance.endpoints
 let moved instance = Option.bind instance.process Process.moved
 
 let advance instance seconds =

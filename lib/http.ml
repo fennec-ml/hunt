@@ -98,8 +98,8 @@ let target s ?endpoint path : Url.t * string =
   | _ when absolute path -> let u = Url.parse path in (u, if u.path = "" then "/" else u.path)
   | _, None ->
     failwith (Printf.sprintf "no app to send %s to. Name one with Hunt.app (Hunt.App.command ...), or set %s" path App.env_url)
-  | None, Some app -> (app.url, app.url.path ^ path)
-  | Some name, Some app -> ( match App.endpoint app.endpoints name with Ok u -> let u = Url.parse u in (u, u.path ^ path) | Error m -> failwith m)
+  | None, Some app -> let u = App.url app in (u, u.path ^ path)
+  | Some name, Some app -> ( match App.endpoint (App.endpoints app) name with Ok u -> let u = Url.parse u in (u, u.path ^ path) | Error m -> failwith m)
 
 (* where a Location leads: a path, relative to the request's, or an address of its own *)
 let redirected (url : Url.t) ~from location : Url.t * string =
@@ -333,7 +333,7 @@ let beside w app f = Eio.Fiber.with_binding key (session_of w app None "") f
 let register ?app (case : Hunt_unit.case) body =
   Scenario.add ~tier ?app case (fun w app section ->
       let s = session_of w app (Some section) case.name in
-      Reporter.heading section case.name ~note:(match app with Some a -> Url.origin a.url | None -> "");
+      Reporter.heading section case.name ~note:(match app with Some a -> Url.origin (App.url a) | None -> "");
       let outcome, ms = judged (fun () -> Eio.Fiber.with_binding key s (fun () -> Scenario.limited case ~default:300. body)) in
       (* the checks reported themselves; a suite without any is one test *)
       if s.checks = 0 || outcome <> Passed then Reporter.case section ~tier ~case ~ms outcome)

@@ -32,7 +32,7 @@ depends: [
   "mirage-crypto-rng" {>= "1.2.0"}
   "ppxlib" {>= "0.36.0"}
   "ptime" {>= "1.2.0" & with-test}
-  "qcheck-core" {>= "0.25"}
+  "qcheck-core" {>= "0.90"}
   "re" {>= "1.11.0"}
   "tls" {>= "2.0.1"}
   "tls-eio" {>= "2.0.1"}
