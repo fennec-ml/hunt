@@ -11,7 +11,7 @@ let registering what ~form expand =
   extension what (fun ~loc payload -> if Strip.dropped () then [] else [ expand ~loc (Case.of_payload ~loc ~what ~form payload) ])
 
 (** [let%test "adds up" = add 1 2 = 3] is an inline unit test of a function, a module, a component: a condition
-    that must hold, at the bottom of the file it is about. A failing comparison shows both sides. *)
+    that must hold, right behind what it is about. A failing comparison shows both sides. *)
 let test =
   registering "test" ~form:"<bool>" (fun ~loc case ->
       [%stri let () = Hunt_unit.Ppx.test [%e Case.record case] (fun () -> [%e Condition.watch case.binding.pvb_expr])])
