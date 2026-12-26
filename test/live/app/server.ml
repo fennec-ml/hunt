@@ -149,6 +149,8 @@ let answer (r : Stub.request) =
   | "GET", "/notes" ->
     html {|<form method=post action="/logout"></form><form method=post action="/notes?new=1"><input name=note></form><form method=post action="/tag"><input name=tag></form><form method=post action="/untag"><input name=tag></form><form method=post action="/drop?id=7"></form><form method=post action="/keep?id=7"></form><form method=post action="/keep?id=8"></form>|}
   | "POST", "/drop" -> Stub.reply (List.assoc "id" r.query ^ " from " ^ Option.value (List.assoc_opt "referer" (List.map (fun (k, v) -> (String.lowercase_ascii k, v)) r.headers)) ~default:"nowhere")
+  | "GET", "/drafts" -> html {|<form method=post action="?id=9"></form>|}
+  | "POST", "/drafts" -> Stub.reply ("draft " ^ List.assoc "id" r.query)
   | "POST", ("/notes" | "/logout" | "/tag" | "/untag") -> Stub.reply r.path
   | "GET", "/shop" -> html shop
   | "GET", "/den" -> Stub.reply (In_channel.with_open_bin (Filename.concat (Sys.getenv "DEN") "data/seed") In_channel.input_all)

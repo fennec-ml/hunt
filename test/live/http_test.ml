@@ -21,7 +21,9 @@ let%http "a login" = fun () ->
       submit "/notes?page=2" ~action:"/drop" [] ~expect:[ body_contains "7 from http://"; body_contains "/notes?page=2" ];
       submit "/notes" ~action:"/drop" ~headers:[ ("Referer", "/elsewhere") ] [] ~expect:[ body_is "7 from /elsewhere" ];
       refused "~action: /keep?id=7, /keep?id=8" (fun () -> submit "/notes" ~action:"/keep" []);
-      submit "/notes" ~action:"/keep?id=8" [] ~expect:[ status 404 ])
+      submit "/notes" ~action:"/keep?id=8" [] ~expect:[ status 404 ];
+      submit "/drafts?page=2" [] ~expect:[ body_is "draft 9" ];
+      submit "/drafts" ~action:"?id=8" [] ~expect:[ body_is "draft 8" ])
 
 let%http "bodies" = fun () ->
   check "form" (fun () -> post "/echo" ~form:[ ("a", "1 2"); ("b", "&") ] ~expect:[ body_is "a=1%202&b=%26"; header_is "x-method" "POST" ]);

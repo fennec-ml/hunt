@@ -1,7 +1,8 @@
 # Unreleased
 
 - `Http.submit` says which page the form is on, in the `Referer`, as a browser does. Its `~action` may leave out what follows the `?`, so a test
-  presses "delete" without knowing the id in that form's address.
+  presses "delete" without knowing the id in that form's address. A form or a redirect that goes to `?page=2` stays at its path, where the last
+  part of that was lost.
 - hunt can stay with you: `hunt.ppx` is a backend for dune's `instrumentation`, so a package has its tests beside its code, and whoever installs
   it gets neither the tests nor hunt. The page `packages` of the documentation has the few lines that it takes.
 - The release of an app that lists `hunt.ppx` has nothing of hunt at all. Its tests were gone, but it still asked hunt's clock for the time, which

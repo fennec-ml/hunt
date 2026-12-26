@@ -107,7 +107,9 @@ let redirected (url : Url.t) ~from location : Url.t * string =
   else if String.starts_with ~prefix:"/" location then (url, location)
   else
     let base = match String.index_opt from '?' with Some i -> String.sub from 0 i | None -> from in
-    (url, String.sub base 0 (String.rindex base '/' + 1) ^ location)
+    if location = "" then (url, from)
+    else if location.[0] = '?' then (url, base ^ location)
+    else (url, String.sub base 0 (String.rindex base '/' + 1) ^ location)
 
 let transport s (url : Url.t) ~meth ~path ~headers ~body =
   match s.keep with
@@ -219,30 +221,27 @@ let without_query path = match String.index_opt path '?' with Some i -> String.s
 (* the form these fields are for: the one that goes to [action], else the one with all of the fields. Of several, the
    page's own, the one that goes back to it. If that does not settle it either, a guess could log the session out. *)
 let pick_form ?action ~page names (forms : Html.form list) =
-  let has_all (f : Html.form) = List.for_all (fun n -> List.mem n f.fields) names in
-  let goes_to (f : Html.form) = without_query (Option.value f.action ~default:page) in
+  let fits (f : Html.form) = List.for_all (fun n -> List.mem n f.fields) names in
+  let address (f : Html.form) = match f.action with None -> page | Some a when absolute a -> a | Some a -> snd (redirected (Url.parse "") ~from:page a) in
+  let goes_to path f = without_query (address f) = path in
+  (* one, or several that are the same to the server *)
+  let only = function [] -> None | f :: others -> if List.for_all (fun other -> address other = address f) others then Some f else None in
+  let which where forms =
+    failwith (Printf.sprintf "%s has several forms %s; say which with ~action: %s" page where (String.concat ", " (List.sort_uniq compare (List.map address forms))))
+  in
   match action with
   | Some wanted -> (
     match List.find_opt (fun (f : Html.form) -> f.action = action) forms with
     | Some it -> Some it
     (* what stands behind the "?" is often an id that no test knows, and then the page says it *)
-    | None -> (
-      match List.filter (fun f -> goes_to f = wanted && has_all f) forms with
-      | [] -> None
-      | one :: others when List.for_all (fun (f : Html.form) -> f.action = one.action) others -> Some one
-      | several ->
-        failwith
-          (Printf.sprintf "%s has several forms for %s; say which with ~action: %s" page wanted
-             (String.concat ", " (List.filter_map (fun (f : Html.form) -> f.action) several)))))
+    | None -> ( match List.filter (fun f -> goes_to wanted f && fits f) forms with [] -> None | several -> ( match only several with None -> which ("for " ^ wanted) several | it -> it)))
   | None -> (
-    let fitting = List.filter has_all forms in
-    match List.sort_uniq compare (List.map goes_to fitting) with
+    match List.filter fits forms with
     | [] -> None
-    | [ _ ] -> Some (List.hd fitting)
-    | several -> (
-      match List.find_opt (fun f -> goes_to f = without_query page) fitting with
-      | Some own -> Some own
-      | None -> failwith (Printf.sprintf "%s has several forms this could be; say which with ~action: %s" page (String.concat ", " several))))
+    | fitting -> (
+      let own = List.filter (goes_to (without_query page)) fitting in
+      let first_of = List.find_map only [ fitting; own; List.filter (fun f -> not (String.contains (address f) '?')) own ] in
+      match first_of with None -> which "this could be" fitting | it -> it))
 
 let submit ?headers ?host ?endpoint ?action ?(files = []) ?follow ?timeout ?expect page fields =
   get ?headers ?host ?endpoint ?timeout page ~expect:[ status_2xx ];
@@ -257,7 +256,7 @@ let submit ?headers ?host ?endpoint ?action ?(files = []) ?follow ?timeout ?expe
   let hidden = match form with Some f -> f.hidden | None -> Html.hidden html in
   let fields = List.filter (fun (k, _) -> not (List.mem_assoc k fields)) hidden @ fields in
   let action = match form, action with Some { action = Some a; _ }, _ -> a | _, Some a -> a | _, None -> page in
-  let action = if absolute action || String.starts_with ~prefix:"/" action then action else snd (redirected (Url.parse "") ~from:page action) in
+  let action = if absolute action then action else snd (redirected (Url.parse "") ~from:page action) in
   let headers =
     let given = Option.value headers ~default:[] in
     let url, path = target (session ()) ?endpoint page in
