@@ -36,7 +36,7 @@ can do it for all: leave [(inline_tests)] out of the libraries and name them in 
 (test
  (name main)
  (link_flags (-linkall))
- (libraries hunt.unit shop cart accounts))
+ (libraries hunt.unit hunt.clock shop cart accounts))
 v}
 
 40 libraries with 200 tests each, all depending on one of them (M5, [bench/scale.sh 40]):

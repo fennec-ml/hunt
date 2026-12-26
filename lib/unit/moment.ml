@@ -55,29 +55,26 @@ let passed () = float_of_int (Sys_stubs.now_ns ()) *. 1e-9
 
 (* ── being there ── *)
 
-let real_ns = Sys_stubs.real_ns
+type clock = { real_ns : unit -> int; move : int -> unit; moved : unit -> int; can_move : bool }
+
+let clock = ref None
+let real_ns () = match !clock with Some c -> c.real_ns () | None -> Sys_stubs.real_ns ()
 let offset_to t = int_of_float (t *. 1e6) * 1000 - real_ns ()
 
 let from_environment = lazy (Option.map time (Env.get "HUNT_NOW"))
 
 let at_time when_ f =
   let offset = offset_to (time when_) in
-  if not (Sys_stubs.clock_can_move ()) then
-    failwith "at_time: this program runs under ocamlrun with its C code in libraries, and asks a clock hunt cannot move; a native one, or a self-contained one, does not";
-  let before = Sys_stubs.clock_moved () in
-  Sys_stubs.clock_move offset;
-  Fun.protect ~finally:(fun () -> Sys_stubs.clock_move before) f
-(* between two lines of a program any time may pass, so a clock is right if it is later by no more than a clock that nothing moves *)
-let%test "another day, and back" =
-  let from = passed () in
-  let today = Unix.gettimeofday () in
-  let is day now = now >= day && now -. day <= passed () -. from +. 0.1 in
-  let may, nineties, again = at_time "2031-05-01T09:00" (fun () -> let may = Unix.time () in let nineties = at_time "1999-01-01" Unix.time in (may, nineties, Unix.time ())) in
-  is (time "2031-05-01T09:00") may && is (time "1999-01-01") nineties && is (time "2031-05-01T09:00") again
-  && is today (Unix.gettimeofday ()) && Hunt_unit.raised (fun () -> at_time "1999-01-01" (fun () -> raise Exit)) = Some Exit
-let%test "a sleep is as long as ever [budget 1s: it sleeps]" =
-  let from = passed () in
-  let slept = at_time "1999-01-01" (fun () -> let from = Unix.gettimeofday () in Unix.sleepf 0.02; Unix.gettimeofday () -. from) in
-  slept >= 0.019 && slept <= passed () -. from +. 0.001
+  match !clock with
+  | None -> failwith "at_time: the clock of this program cannot be moved; name hunt.clock among its libraries"
+  | Some { can_move = false; _ } ->
+    failwith "at_time: this program runs under ocamlrun with its C code in libraries, and asks a clock hunt cannot move; a native one, or a self-contained one, does not"
+  | Some clock ->
+    let before = clock.moved () in
+    clock.move offset;
+    Fun.protect ~finally:(fun () -> clock.move before) f
 
-let start () = Option.iter (fun t -> if Sys_stubs.clock_can_move () then Sys_stubs.clock_move (offset_to t)) (Lazy.force from_environment)
+let start () =
+  match (Lazy.force from_environment, !clock) with
+  | Some t, Some clock when clock.can_move -> clock.move (offset_to t)
+  | _ -> ()

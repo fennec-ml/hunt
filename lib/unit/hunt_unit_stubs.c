@@ -483,19 +483,10 @@ value hunt_alarm_over(value unit) { (void)unit; test.since = 0; return Val_unit;
 /* what there is to say of it */
 value hunt_alarm_heard(value words) { keep(test.heard, sizeof test.heard, words); return Val_unit; }
 
-/* ── the time of day (hunt_clock.c) ── */
-
-extern void hunt_clock_move(int64_t);
-extern int64_t hunt_clock_moved(void);
-extern int64_t hunt_clock_real(void);
-
-value hunt_move_clock(value ns) { hunt_clock_move(Long_val(ns)); return Val_unit; }
-value hunt_clock_moved_by(value unit) { (void)unit; return Val_long(hunt_clock_moved()); }
-value hunt_real_ns(value unit) { (void)unit; return Val_long(hunt_clock_real()); }
-
-/* whether this program asks the clock above: not where these stubs are a library that ocamlrun loads */
-value hunt_clock_can_move(value unit) {
+/* the time of day; a program that runs tests can move it, and asks its clock for the real one (moving/hunt_clock_stubs.c) */
+value hunt_real_ns(value unit) {
   (void)unit;
-  Dl_info here, program;
-  return Val_bool(dladdr((void *)hunt_clock_move, &here) && dladdr((void *)caml_alloc_small, &program) && here.dli_fbase == program.dli_fbase);
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return Val_long((intnat)ts.tv_sec * 1000000000 + ts.tv_nsec);
 }

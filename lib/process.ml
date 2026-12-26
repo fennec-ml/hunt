@@ -75,7 +75,7 @@ let prepare input ~log =
   | Terminal -> let ours, theirs = Ambient.unless_opam_forbids (fun () -> terminal 80 24) in (theirs, theirs, record ours log)
 
 (* ── its clock ──
-   unit/hunt_clock.c as a library, which this program carries with it, loaded before the libraries of the one it starts. *)
+   moving/hunt_clock_stubs.c as a library, which this program carries with it, loaded before the libraries of the one it starts. *)
 
 let library =
   lazy

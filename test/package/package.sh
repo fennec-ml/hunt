@@ -20,3 +20,8 @@ HUNT_VERBOSE=1 dune build -p shop --build-dir _test @runtest >tests 2>&1 || { ca
 for name in "three plums" "the order does not matter" "what the interface hides"; do
   grep -q "$name" tests || { echo "\"$name\" was not run:"; cat tests; exit 1; }
 done
+
+# An app lists hunt.ppx in its (pps ...). In its release is nothing of hunt, C code included: it would ask hunt's clock for the time.
+cd ../app
+dune build --root . --profile release ./server.exe 2>&1
+if nm _build/default/server.exe | grep -i hunt; then echo "a release has this of hunt"; exit 1; fi

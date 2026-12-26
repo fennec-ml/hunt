@@ -1,7 +1,9 @@
 /* The time of day, moved: gettimeofday, clock_gettime and time tell it with an offset. Clocks that only measure (monotonic,
    CPU) are left alone, so waits and time limits are what they were.
 
-   Linked into a test program, these definitions are the ones its code calls. A program that hunt starts gets them as a library
+   Linked into a test program, these definitions are the ones its code calls. Every program that has this library gets them, because
+   a linker takes what defines a name that is asked for: so it is in hunt.clock and not in hunt.unit, which an app has in its release
+   too, as soon as it lists hunt.ppx. A program that hunt starts gets them as a library
    loaded before its own ones (HUNT_PRELOADED), and reads the offset from the file named by HUNT_CLOCK, which the
    test may change at any moment. */
 #define _GNU_SOURCE
@@ -146,4 +148,20 @@ int gettimeofday(struct timeval *restrict tv, struct timezone *restrict zone) { 
 int gettimeofday(struct timeval *restrict tv, void *restrict zone) { return hunt_gettimeofday(tv, zone); }
 #endif
 time_t time(time_t *out) { return hunt_time(out); }
+#endif
+
+#if !defined(HUNT_PRELOADED)
+#include <caml/alloc.h>
+#include <caml/mlvalues.h>
+
+value hunt_move_clock(value ns) { hunt_clock_move(Long_val(ns)); return Val_unit; }
+value hunt_clock_moved_by(value unit) { (void)unit; return Val_long(hunt_clock_moved()); }
+value hunt_clock_real_ns(value unit) { (void)unit; return Val_long(hunt_clock_real()); }
+
+/* whether this program asks the clock above: not where this is a library that ocamlrun loads */
+value hunt_clock_can_move(value unit) {
+  (void)unit;
+  Dl_info here, program;
+  return Val_bool(dladdr((void *)hunt_clock_move, &here) && dladdr((void *)caml_alloc_small, &program) && here.dli_fbase == program.dli_fbase);
+}
 #endif

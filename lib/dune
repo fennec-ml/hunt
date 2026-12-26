@@ -1,7 +1,7 @@
 ; hunt: every kind of test in one library. An executable that uses it links it; a server never does, since a project's
 ; tests are its only dependents.
 ;
-; The C stub starts a program in a session of its own. page.js is what a browser test runs inside the page. unit/hunt_clock.c
+; The C stub starts a program in a session of its own. page.js is what a browser test runs inside the page. moving/hunt_clock_stubs.c
 ; goes with hunt as a library, to be loaded into the programs that tests start.
 
 (library
@@ -15,6 +15,7 @@
   eio
   eio.unix
   eio_main
+  hunt.clock
   hunt.prop
   hunt.unit
   mirage-crypto-rng.unix
@@ -45,7 +46,7 @@
 
 (rule
  (targets hunt_clock.so)
- (deps unit/hunt_clock.c)
+ (deps moving/hunt_clock_stubs.c)
  (action
   (run %{cc} -O2 -shared -fPIC -DHUNT_PRELOADED -o %{targets} %{deps})))
 

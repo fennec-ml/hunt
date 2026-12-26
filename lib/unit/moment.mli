@@ -19,5 +19,10 @@ val start : unit -> unit
 (** The machine's time of day, moved or not, in nanoseconds since 1970. *)
 val real_ns : unit -> int
 
+(** What moves the time of day for this program: only one that runs tests has it, by linking [hunt.clock], which sets it. *)
+type clock = { real_ns : unit -> int; move : int -> unit; moved : unit -> int; can_move : bool }
+
+val clock : clock option ref
+
 (** How far a clock is from the real one that shows this now, in nanoseconds. *)
 val offset_to : float -> int

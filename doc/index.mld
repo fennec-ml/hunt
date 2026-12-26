@@ -35,4 +35,5 @@ it prints, how it dies.
   are built, instead of the dune profile.
 - [hunt]: everything above.
 - [hunt.unit], [hunt.prop]: what an inline test runs on.
+- [hunt.clock]: the time of day that a test can move, for a program of yours that runs inline tests, see {!page-running}.
 - [hunt.ppx.rules], [hunt.runner]: for a project whose own ppx should carry hunt's rules, see {!Hunt_ppx_rules}.

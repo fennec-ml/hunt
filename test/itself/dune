@@ -1,7 +1,11 @@
-; The tests that stand in hunt.unit: the same files, compiled once more and with their tests, by the hunt that they are part of.
+; The tests that stand in hunt.unit and hunt.clock: the same files, compiled once more and with their tests, by the hunt that they are part of.
 
 (copy_files#
  (files ../../lib/unit/*.{ml,mli})
+ (only_sources true))
+
+(copy_files#
+ (files ../../lib/moving/*.{ml,mli})
  (only_sources true))
 
 (library

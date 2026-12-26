@@ -1,11 +1,12 @@
 ; A package whose tests stand beside its code: they run in its checkout, and whoever installs it gets neither them nor hunt. shop is
-; what doc/packages.mld says to write.
+; what doc/packages.mld says to write. app is an application, which has them in its code and not in its release.
 
-(data_only_dirs shop)
+(data_only_dirs app shop)
 
 (rule
  (alias runtest)
  (deps
+  (source_tree app)
   (source_tree shop)
   (package hunt))
  (action

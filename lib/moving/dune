@@ -1,0 +1,18 @@
+; hunt.clock: a time of day that a test can move, for programs that run tests. Apart from hunt.unit, since a release of an app links that
+; one's C code too, and a server has to ask the clock of its machine. Every runner of inline tests links it, and hunt does.
+
+(library
+ (name hunt_clock)
+ (public_name hunt.clock)
+ (synopsis "The time of day that a test can move")
+ (libraries hunt.unit)
+ (preprocess
+  (pps untested))
+ (library_flags (-linkall))
+ (foreign_stubs
+  (language c)
+  (flags
+   (:standard -O2))
+  (names hunt_clock_stubs))
+ (js_of_ocaml
+  (javascript_files hunt_clock_stubs.js)))

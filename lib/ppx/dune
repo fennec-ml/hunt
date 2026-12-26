@@ -17,7 +17,7 @@
  (instrumentation.backend
   (ppx hunt.ppx))
  (inline_tests.backend
-  (runner_libraries hunt.unit)
+  (runner_libraries hunt.unit hunt.clock)
   (generate_runner
    (echo
     "let () = exit (Hunt_unit.run ?library:(Hunt_unit.inline_library __FILE__) ~promote:true ())"))))

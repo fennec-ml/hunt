@@ -39,8 +39,4 @@ external alarm_here : unit -> bool = "hunt_alarm_here" [@@noalloc]
 external alarm_over : unit -> unit = "hunt_alarm_over" [@@noalloc]
 external alarm_heard : string -> unit = "hunt_alarm_heard" [@@noalloc]
 
-(* the time of day, and how far it is moved (hunt_clock.c) *)
 external real_ns : unit -> int = "hunt_real_ns"
-external clock_move : int -> unit = "hunt_move_clock"
-external clock_moved : unit -> int = "hunt_clock_moved_by"
-external clock_can_move : unit -> bool = "hunt_clock_can_move"

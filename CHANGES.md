@@ -2,6 +2,9 @@
 
 - hunt can stay with you: `hunt.ppx` is a backend for dune's `instrumentation`, so a package has its tests beside its code, and whoever installs
   it gets neither the tests nor hunt. The page `packages` of the documentation has the few lines that it takes.
+- The release of an app that lists `hunt.ppx` has nothing of hunt at all. Its tests were gone, but it still asked hunt's clock for the time, which
+  on Linux takes a call of the system each time. That clock is `hunt.clock` now, which each runner of inline tests links by itself. A program of
+  your own that runs inline tests names it beside `hunt.unit`, if a test in it uses `at_time`.
 - `type%fixture`, `exception%fixture` and `module%fixture` are for what only tests use, as `let%fixture` is, and leave a release build with
   them.
 - `let%prop` needs no more than `hunt.ppx`. A library with properties had to name `hunt.prop` as well.
