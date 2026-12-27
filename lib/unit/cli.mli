@@ -2,7 +2,7 @@
 
 type t = {
   grep : string option;
-  only_file : string option;
+  only_files : string list;  (** none: from every one *)
   list : bool;
   verbose : bool;
   bail : bool;

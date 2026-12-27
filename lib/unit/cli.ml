@@ -1,6 +1,6 @@
 type t = {
   grep : string option;
-  only_file : string option;
+  only_files : string list;
   list : bool;
   verbose : bool;
   bail : bool;
@@ -13,13 +13,13 @@ type t = {
 }
 
 let default =
-  { grep = Env.get "HUNT_GREP"; only_file = None; list = false; verbose = Env.on "HUNT_VERBOSE"; bail = false; manual = false; jobs = None;
+  { grep = Env.get "HUNT_GREP"; only_files = []; list = false; verbose = Env.on "HUNT_VERBOSE"; bail = false; manual = false; jobs = None;
     retries = 0; timeout = None; headed = false; screenshots = Env.get "HUNT_SCREENSHOTS" }
 
 let usage =
   "options:\n\
   \  --grep TEXT        only tests whose name contains TEXT (HUNT_GREP)\n\
-  \  --only-file FILE   only tests from this source file\n\
+  \  --only-file FILE   only tests from this source file; several times for several\n\
   \  --list             print the tests, run none\n\
   \  --verbose          print passing tests too (HUNT_VERBOSE=1)\n\
   \  --bail             stop at the first failure\n\
@@ -40,7 +40,7 @@ let parse args =
   let rec go o = function
     | [] -> Ok o
     | "--grep" :: v :: r -> go { o with grep = Some v } r
-    | "--only-file" :: v :: r -> go { o with only_file = Some v } r
+    | "--only-file" :: v :: r -> go { o with only_files = v :: o.only_files } r
     | "--list" :: r -> go { o with list = true } r
     | "--verbose" :: r -> go { o with verbose = true } r
     | "--bail" :: r -> go { o with bail = true } r
@@ -83,7 +83,11 @@ let current =
 let get () = Lazy.force current
 
 (* rather than by a setting that reaches every runner of a build *)
-let filtered_by_hand o = o.only_file <> None || o.grep <> default.grep
+let filtered_by_hand o = o.only_files <> [] || o.grep <> default.grep
 
 let named o name = match o.grep with None -> true | Some g -> Text.contains name g
-let from_file o file = match o.only_file with None -> true | Some f -> file <> "" && Text.contains file f
+let from_file o file = o.only_files = [] || (file <> "" && List.exists (Text.contains file) o.only_files)
+let%test "from one file, from several, from any" =
+  let of_ args file = match parse args with Ok o -> from_file o file | Error _ -> false in
+  let two = of_ [ "--only-file"; "lib/a.ml"; "--only-file"; "b.ml" ] in
+  two "lib/a.ml" && two "lib/b.ml" && (not (two "lib/c.ml")) && (not (two "")) && of_ [] "lib/c.ml"
