@@ -43,11 +43,11 @@ let is_free port =
 
 (* Below the ports that systems give to connections, from 32768 on: one of those could be taken again before the program that
    this one is for has it. *)
-let ports = Random.State.make_self_init ()
+let ports = lazy (Random.State.make_self_init ()) (* each fork of a program has its own *)
 
 let free_port () =
   let rec go tries =
-    let port = 20_000 + Random.State.int ports 12_000 in
+    let port = 20_000 + Random.State.int (Lazy.force ports) 12_000 in
     if (tries = 0 || Hunt_unit.Slots.port port) && is_free port then port else go (max 0 (tries - 1))
   in
   go 100
