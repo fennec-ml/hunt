@@ -56,7 +56,7 @@ of the run.
 {1 What a run guarantees}
 
 {b Slow unit tests fail.} An inline test has 50 ms of its own time, however loaded the machine is, and as much more on a slow
-machine as that is slower. One that needs more says why in its name: ["inflates the index \[budget 400ms: 9 MB of zlib\]"].
+machine as that is slower. In bytecode it is twenty times as long, for that is what arithmetic takes there. One that needs more says why in its name: ["inflates the index \[budget 400ms: 9 MB of zlib\]"].
 That is for you while you write it: on a CI machine no test is too slow.
 
 {b A test that does not end is told.} An inline test has 30 seconds, and 300 on a CI machine or in a program of its own, where it

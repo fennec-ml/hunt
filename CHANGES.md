@@ -1,5 +1,7 @@
 # Unreleased
 
+- In bytecode an inline test has twenty times its budget. Arithmetic takes that much longer there, so tests failed in `fennec dev` or a plain
+  `dune test` that are fast in native code.
 - `--only-file` can be there several times. For who runs inline tests by hand, `Hunt_unit.Cli.t` has `only_files`, a list, where it had one.
 - `Http.submit` says which page the form is on, in the `Referer`, as a browser does. Its `~action` may leave out what follows the `?`, so a test
   presses "delete" without knowing the id in that form's address. A form or a redirect that goes to `?page=2` stays at its path, where the last

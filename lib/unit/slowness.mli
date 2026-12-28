@@ -15,7 +15,8 @@ val now : ?between:(unit -> unit) -> ?during:float -> unit -> float
 (** What [HUNT_SLOWNESS] says. *)
 val given : unit -> float option
 
-(** The same for a test's own time ({!Budget}), after one that computed so long. *)
+(** The same for a test's own time ({!Budget}), after one that computed so long. In bytecode it is at least 20: arithmetic takes that much longer
+    there, and a budget is about the code and not about how it was compiled. The native run of the same test keeps the budget as it is written. *)
 val of_own_time : cpu_ms:float -> float
 
 (** The speed of the CPU alone, a millisecond for each piece of work (default 3): the best of them counts. *)
@@ -23,3 +24,9 @@ val glance : ?pieces:int -> unit -> float
 
 (** For the message of a budget or a limit: [" (this machine is 4 times slower than usual)"], or nothing where that is not so. *)
 val words : float -> string
+
+(** What each test has at least, before anything is measured: 20 in bytecode, else 1. *)
+val of_any_test : unit -> float
+
+(** The same as {!words}, for {!of_own_time}. *)
+val words_of_own_time : float -> string

@@ -28,9 +28,9 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     if ms <= budget then Passed
     else
       let twice, but = match second with Ok () -> (", twice", "") | Error m -> ("", "\nIt ran again, to be sure, and failed then: " ^ Check.describe m) in
-      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s%s. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"%s" ms budget (Slowness.words slowness) twice but)
+      Failed (Printf.sprintf "over its time budget: %.1f ms > %.0f ms%s%s. Make it fast, or give it its own with a reason: \"... [budget <n>ms: <why>]\"%s" ms budget (Slowness.words_of_own_time slowness) twice but)
   in
-  let again = Queue.create () in
+  let again = Queue.create () and at_least = Slowness.of_any_test () in
   (* one test's closing reading is the next one's opening reading *)
   let mark = ref (Budget_clock.read ()) in
   let first (at, e) =
@@ -43,7 +43,7 @@ let run_files ~libraries ?(stop = fun () -> false) ~next ~record files =
     Budget_clock.after_first lock over;
     mark := over;
     match result with
-    | Ok () when ms > budget_of e -> Queue.add (at, e, ms) again
+    | Ok () when ms > budget_of e *. at_least -> Queue.add (at, e, ms) again
     | _ -> if record at (judge result) ms then mark := Budget_clock.read ()
   in
   let second (at, e, before) =

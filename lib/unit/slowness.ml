@@ -22,8 +22,13 @@ let or_given f = match given () with Some f -> f | None -> Float.max 1. (f ())
 let glance ?(pieces = 3) () = or_given (fun () -> List.fold_left Float.min infinity (List.init pieces (fun _ -> measured Budget_clock.own_ms (fun _ _ _ -> false))))
 let%test "none is faster than usual" = on_one "0.5" glance >= 1. && on_one "much" glance >= 1.
 
+(* Bytecode takes three times as long as native code for the work above and twenty times for arithmetic, so what is measured there says nothing of a test. *)
+let interpreted = match Sys.backend_type with Bytecode -> 20. | Native | Other _ -> 1.
+
+let of_any_test () = if given () = None then interpreted else 1.
+
 (* As much work as the test did: where the system does not say how long a program waited for a CPU, only that waits as long. *)
-let of_own_time ~cpu_ms = or_given (fun () -> measured Budget_clock.without_waits_ms (fun n from now -> n < 3 || (n < 100 && Budget_clock.cpu_ms from now < cpu_ms)))
+let of_own_time ~cpu_ms = or_given (fun () -> interpreted *. Float.max 1. (measured Budget_clock.without_waits_ms (fun n from now -> n < 3 || (n < 100 && Budget_clock.cpu_ms from now < cpu_ms))))
 
 (* Work without a pause, for only that shows what others leave of the CPU, and a container's quota of it: who works a little now
    and then is served at once. *)
@@ -45,5 +50,8 @@ let%test "one stall does not decide: it looks on [budget 1s: for as long as that
   Hunt_unit.Moment.passed () -. from >= 0.22
 
 let words f = if f < 1.5 then "" else Printf.sprintf " (this machine is %.0f times slower than usual)" f
+let words_of_own_time f = if interpreted > 1. && given () = None then Printf.sprintf " (%.0f times as long as in native code, for this is bytecode)" f else words f
 let%test "a machine as fast as usual, or nearly, is not mentioned" = words 1. = "" && words 1.4 = ""
 let%test "a slow one is" = words 3.7 = " (this machine is 4 times slower than usual)"
+let%test "bytecode has more time, unless one is told how much" =
+  on_one "" (fun () -> of_own_time ~cpu_ms:0.) >= interpreted && on_one "2" (fun () -> of_own_time ~cpu_ms:0.) = 2. && on_one "2" (fun () -> words_of_own_time 2.) = words 2.
